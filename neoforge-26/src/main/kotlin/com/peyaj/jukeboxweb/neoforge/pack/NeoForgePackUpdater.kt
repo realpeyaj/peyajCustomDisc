@@ -107,7 +107,10 @@ object NeoForgePackUpdater {
                     bedrockPackFile.copyTo(File(packsDir, "peyajCD-Bedrock.mcpack"), overwrite = true)
                     if (forceReload && PeyajCustomDiscNeoForge.config.autoReloadGeyser) {
                         val server = PeyajCustomDiscNeoForge.server
-                        server?.commands?.performPrefixedCommand(server.createCommandSourceStack(), "geyser reload")
+                        val source = server?.createCommandSourceStack()
+                        if (server != null && source != null) {
+                            server.commands.performPrefixedCommand(source, "geyser reload")
+                        }
                     }
                 } catch (_: Exception) {
                 }

@@ -6,14 +6,14 @@ import org.jetbrains.kotlin.gradle.tasks.KotlinJvmCompile
 plugins {
     kotlin("jvm") version "2.4.20" apply false
     id("com.gradleup.shadow") version "9.6.1" apply false
-    id("net.fabricmc.fabric-loom") version "1.17.20" apply false
-    id("net.fabricmc.fabric-loom-remap") version "1.17.20" apply false
-    id("net.neoforged.moddev") version "2.0.148" apply false
+    id("net.fabricmc.fabric-loom") version "1.19.7" apply false
+    id("net.fabricmc.fabric-loom-remap") version "1.19.7" apply false
+    id("net.neoforged.moddev") version "2.0.150" apply false
 }
 
 allprojects {
     group = "com.peyaj"
-    val baseVersion = "2.7.1"
+    val baseVersion = "2.7.2"
     val buildNumber = System.getenv("BUILD_NUMBER")
     version = if (!buildNumber.isNullOrBlank()) "$baseVersion-b$buildNumber" else baseVersion
 

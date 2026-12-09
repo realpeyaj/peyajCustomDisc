@@ -5,7 +5,7 @@ plugins {
 dependencies {
     implementation(project(":core"))
 
-    compileOnly("io.papermc.paper:paper-api:26.3.build.+")
+    compileOnly("io.papermc.paper:paper-api:26.4.build.+")
     compileOnly("com.sk89q.worldguard:worldguard-bukkit:7.0.9")
     compileOnly("org.geysermc.geyser:api:2.4.2-SNAPSHOT")
     compileOnly("com.sk89q.worldedit:worldedit-bukkit:7.3.0")

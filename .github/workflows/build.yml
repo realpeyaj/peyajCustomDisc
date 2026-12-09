@@ -21,7 +21,7 @@ jobs:
         id: build_ver
         run: |
           BASE_VER=$(grep "val baseVersion =" build.gradle.kts | head -n 1 | sed -E 's/.*"([^"]+)".*/\1/')
-          BASE_VER="${BASE_VER:-2.7.1}"
+          BASE_VER="${BASE_VER:-2.7.2}"
           if [[ "${{ startsWith(github.ref, 'refs/tags/v') }}" == "true" ]]; then
             TAG_VER="${{ github.ref_name }}"
             VER="${TAG_VER#v}"
@@ -63,7 +63,7 @@ jobs:
           path: fabric-1.21/build/libs/peyajCustomDisc-Fabric-1.21-*.jar
           if-no-files-found: error
 
-      - name: Upload Fabric 26.3 Jar Artifact
+      - name: Upload Fabric 26 Jar Artifact
         id: upload-fabric-26
         uses: actions/upload-artifact@v4
         with:
@@ -79,7 +79,7 @@ jobs:
           path: neoforge-1.21/build/libs/peyajCustomDisc-NeoForge-1.21-*.jar
           if-no-files-found: error
 
-      - name: Upload NeoForge 26.3 Jar Artifact
+      - name: Upload NeoForge 26 Jar Artifact
         id: upload-neoforge-26
         uses: actions/upload-artifact@v4
         with:
@@ -164,7 +164,7 @@ jobs:
             "avatar_url": "https://raw.githubusercontent.com/realpeyaj/peyajCustomDisc/main/peyajcustomdisc.png",
             "embeds": [
               {
-                "title": "Build Failed: ${{ github.repository }} (${APP_VERSION:-2.7.1})",
+                "title": "Build Failed: ${{ github.repository }} (${APP_VERSION:-2.7.2})",
                 "url": "$RUN_URL",
                 "color": 15158332,
                 "description": "Compilation or assembly failed.",

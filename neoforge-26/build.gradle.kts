@@ -4,7 +4,7 @@ plugins {
 }
 
 neoForge {
-    version = "26.3.0.115"
+    version = "26.4.0.2-beta"
 }
 
 dependencies {

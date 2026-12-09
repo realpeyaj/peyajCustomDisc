@@ -44,7 +44,8 @@ class FabricPlatformAdapter(
 
     override fun dispatchCommand(command: String) {
         val server = serverSupplier() ?: return
-        server.commands.performPrefixedCommand(server.createCommandSourceStack(), command)
+        val source = server.createCommandSourceStack() ?: return
+        server.commands.performPrefixedCommand(source, command)
     }
 
     override fun logInfo(message: String) {

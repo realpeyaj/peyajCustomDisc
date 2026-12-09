@@ -104,7 +104,10 @@ object FabricPackUpdater {
                     bedrockPackFile.copyTo(File(packsDir, "peyajCD-Bedrock.mcpack"), overwrite = true)
                     if (forceReload && PeyajCustomDiscFabric.config.autoReloadGeyser) {
                         val server = PeyajCustomDiscFabric.server
-                        server?.commands?.performPrefixedCommand(server.createCommandSourceStack(), "geyser reload")
+                        val source = server?.createCommandSourceStack()
+                        if (server != null && source != null) {
+                            server.commands.performPrefixedCommand(source, "geyser reload")
+                        }
                     }
                 } catch (ignored: Exception) {}
             }
