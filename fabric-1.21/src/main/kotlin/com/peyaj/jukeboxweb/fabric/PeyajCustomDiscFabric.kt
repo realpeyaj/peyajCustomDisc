@@ -116,7 +116,8 @@ class PeyajCustomDiscFabric : ModInitializer {
             server = s
             FabricGeyserHandler.init()
         }
-        ServerLifecycleEvents.SERVER_STOPPING.register {
+        ServerLifecycleEvents.SERVER_STOPPING.register { s ->
+            FabricJukeboxListener.clearSessions(s)
             webServer?.stop()
             server = null
             logger.info("peyajCustomDisc stopped.")

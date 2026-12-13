@@ -136,8 +136,8 @@ class PeyajCustomDiscNeoForge(modEventBus: IEventBus) {
             server = event.server
             NeoForgeGeyserHandler.init()
         }
-        NeoForge.EVENT_BUS.addListener(ServerStoppingEvent::class.java) {
-            NeoForgeJukeboxListener.clearSessions()
+        NeoForge.EVENT_BUS.addListener(ServerStoppingEvent::class.java) { event ->
+            NeoForgeJukeboxListener.clearSessions(event.server)
             stopWebServer()
             server = null
             logger.info("peyajCustomDisc stopped.")

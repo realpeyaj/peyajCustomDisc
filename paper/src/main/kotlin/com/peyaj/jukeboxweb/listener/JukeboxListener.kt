@@ -8,7 +8,12 @@ import org.bukkit.Location
 import org.bukkit.Material
 import org.bukkit.Particle
 import org.bukkit.SoundCategory
+import org.bukkit.block.BlockFace
+import org.bukkit.block.Dropper
+import org.bukkit.block.Hopper
 import org.bukkit.block.Jukebox
+import org.bukkit.block.data.Directional
+import org.bukkit.block.data.type.Hopper as HopperBlockData
 import org.bukkit.entity.Display
 import org.bukkit.entity.EntityType
 import org.bukkit.entity.Player
@@ -16,12 +21,28 @@ import org.bukkit.entity.TextDisplay
 import org.bukkit.event.EventHandler
 import org.bukkit.event.Listener
 import org.bukkit.event.block.Action
+import org.bukkit.event.block.BlockDispenseEvent
+import org.bukkit.event.block.BlockPlaceEvent
+import org.bukkit.event.inventory.InventoryMoveItemEvent
 import org.bukkit.event.player.PlayerInteractEvent
 import org.bukkit.event.player.PlayerJoinEvent
+import org.bukkit.event.world.ChunkLoadEvent
+import org.bukkit.event.world.ChunkUnloadEvent
 import org.bukkit.inventory.EquipmentSlot
 import java.util.UUID
 
 class JukeboxListener(private val plugin: PeyajCustomDisc) : Listener {
+
+    companion object {
+        private val FEED_FACES = arrayOf(
+            BlockFace.UP,
+            BlockFace.NORTH,
+            BlockFace.SOUTH,
+            BlockFace.EAST,
+            BlockFace.WEST
+        )
+        private const val HOPPER_COOLDOWN_MS = 400L
+    }
 
     private data class PlayingSession(
         val taskId: Int, 
@@ -38,9 +59,35 @@ class JukeboxListener(private val plugin: PeyajCustomDisc) : Listener {
     private val activeJukeboxes = mutableMapOf<Location, PlayingSession>()
     private val loopingJukeboxes = mutableSetOf<Location>()
     private val interactCooldown = mutableMapOf<UUID, Long>()
+    private val monitoredJukeboxes = mutableSetOf<Location>()
+    private val hopperCooldownUntil = mutableMapOf<Location, Long>()
+    private var hopperTaskId: Int = -1
+
+    init {
+        Bukkit.getWorlds().forEach { world ->
+            world.loadedChunks.forEach { chunk ->
+                try {
+                    chunk.getTileEntities(false).forEach { state ->
+                        if (state.type == Material.JUKEBOX) {
+                            monitoredJukeboxes.add(state.location)
+                        }
+                    }
+                } catch (_: Exception) {}
+            }
+        }
+        hopperTaskId = plugin.server.scheduler.runTaskTimer(plugin, Runnable {
+            pollHopperJukeboxes()
+        }, 8L, 8L).taskId
+    }
 
     fun disable() {
+        if (hopperTaskId != -1) {
+            Bukkit.getScheduler().cancelTask(hopperTaskId)
+            hopperTaskId = -1
+        }
         activeJukeboxes.keys.toList().forEach { stopVisuals(it) }
+        monitoredJukeboxes.clear()
+        hopperCooldownUntil.clear()
     }
 
     @EventHandler
@@ -109,6 +156,7 @@ class JukeboxListener(private val plugin: PeyajCustomDisc) : Listener {
             ?: (if (event.hand == EquipmentSlot.OFF_HAND) event.player.inventory.itemInOffHand else event.player.inventory.itemInMainHand)
 
         val jukebox = block.state as Jukebox
+        monitoredJukeboxes.add(block.location)
         val activeSession = activeJukeboxes[block.location]
         
         var existingRecord = try {
@@ -132,6 +180,7 @@ class JukeboxListener(private val plugin: PeyajCustomDisc) : Listener {
             event.isCancelled = true // Cancel vanilla interaction to prevent double action bar & vanilla sounds!
             
             loopingJukeboxes.remove(block.location)
+            hopperCooldownUntil[block.location] = System.currentTimeMillis() + HOPPER_COOLDOWN_MS
 
             // Stop existing custom session & remove holograms
             stopMusicAtLocationWithSound(block.location, existingDiscId)
@@ -316,6 +365,8 @@ class JukeboxListener(private val plugin: PeyajCustomDisc) : Listener {
     }
 
     private fun handleJukeboxBreak(block: org.bukkit.block.Block) {
+        monitoredJukeboxes.remove(block.location)
+        hopperCooldownUntil.remove(block.location)
         loopingJukeboxes.remove(block.location)
         val session = activeJukeboxes[block.location]
         if (session != null) {
@@ -409,7 +460,7 @@ class JukeboxListener(private val plugin: PeyajCustomDisc) : Listener {
                         session.startTime = System.currentTimeMillis()
                     } else {
                         val autoEject = plugin.config.getBoolean("jukebox.auto-eject", true)
-                        if (autoEject && location.isChunkLoaded && location.block.type == Material.JUKEBOX) {
+                        if (location.isChunkLoaded && location.block.type == Material.JUKEBOX) {
                             val jb = location.block.state as? Jukebox
                             if (jb != null) {
                                 val recordToDrop = try {
@@ -419,18 +470,23 @@ class JukeboxListener(private val plugin: PeyajCustomDisc) : Listener {
                                     try { if (jb.hasRecord()) jb.record else null } catch (ignored: Exception) { null }
                                 } ?: plugin.discManager.createDiscItem(session.discId)
 
-                                try {
-                                    jb.inventory.clear()
-                                } catch (e: Exception) {
-                                    try { jb.setRecord(null) } catch (ignored: Exception) {}
-                                }
-                                jb.update(true, false)
+                                val transferredToHopper = recordToDrop != null && tryTransferToBottomHopper(location, recordToDrop)
+                                if (transferredToHopper || autoEject) {
+                                    try {
+                                        jb.inventory.clear()
+                                    } catch (e: Exception) {
+                                        try { jb.setRecord(null) } catch (ignored: Exception) {}
+                                    }
+                                    jb.update(true, false)
 
-                                if (recordToDrop != null) {
-                                    world.dropItemNaturally(location.clone().add(0.5, 1.0, 0.5), recordToDrop)
+                                    if (!transferredToHopper && recordToDrop != null) {
+                                        val singleDrop = recordToDrop.clone().apply { amount = 1 }
+                                        world.dropItemNaturally(location.clone().add(0.5, 1.0, 0.5), singleDrop)
+                                    }
                                 }
                             }
                         }
+                        hopperCooldownUntil[location] = System.currentTimeMillis() + HOPPER_COOLDOWN_MS
                         loopingJukeboxes.remove(location)
                         stopMusicAtLocationWithSound(location, discId)
                         return@Runnable
@@ -703,6 +759,203 @@ class JukeboxListener(private val plugin: PeyajCustomDisc) : Listener {
                 val note = (0..24).random() / 24.0
                 world.spawnParticle(org.bukkit.Particle.NOTE, spawnLoc, 0, note, 0.0, 0.0, 1.0)
             }
+        }
+    }
+
+    @EventHandler
+    fun onChunkLoad(event: ChunkLoadEvent) {
+        try {
+            event.chunk.getTileEntities(false).forEach { state ->
+                if (state.type == Material.JUKEBOX) {
+                    monitoredJukeboxes.add(state.location)
+                }
+            }
+        } catch (_: Exception) {}
+    }
+
+    @EventHandler
+    fun onChunkUnload(event: ChunkUnloadEvent) {
+        val world = event.world
+        val cx = event.chunk.x
+        val cz = event.chunk.z
+        monitoredJukeboxes.removeIf { loc ->
+            loc.world == world && (loc.blockX shr 4) == cx && (loc.blockZ shr 4) == cz
+        }
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    fun onBlockPlace(event: BlockPlaceEvent) {
+        val block = event.blockPlaced
+        if (block.type == Material.JUKEBOX) {
+            monitoredJukeboxes.add(block.location)
+            return
+        }
+        if (block.type == Material.HOPPER) {
+            val hopperData = block.blockData as? HopperBlockData ?: return
+            val target = block.getRelative(hopperData.facing)
+            if (target.type == Material.JUKEBOX) {
+                monitoredJukeboxes.add(target.location)
+            }
+        }
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    fun onInventoryMoveItem(event: InventoryMoveItemEvent) {
+        val sourceHolder = event.source.holder
+        if (sourceHolder is Jukebox && activeJukeboxes.containsKey(sourceHolder.location)) {
+            // Prevent hoppers underneath from pulling out a custom disc while it is still playing
+            event.isCancelled = true
+            return
+        }
+
+        val destHolder = event.destination.holder
+        if (destHolder is Hopper) {
+            val hopperData = destHolder.block.blockData as? HopperBlockData ?: return
+            val target = destHolder.block.getRelative(hopperData.facing)
+            if (target.type == Material.JUKEBOX) {
+                monitoredJukeboxes.add(target.location)
+            }
+        }
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    fun onBlockDispense(event: BlockDispenseEvent) {
+        if (event.block.type != Material.DROPPER) return
+        if (!plugin.discManager.isCustomDisc(event.item)) return
+
+        val directional = event.block.blockData as? Directional ?: return
+        val targetBlock = event.block.getRelative(directional.facing)
+        if (targetBlock.type != Material.JUKEBOX) return
+
+        val targetLoc = targetBlock.location
+        if (activeJukeboxes.containsKey(targetLoc)) return
+
+        val jukebox = targetBlock.state as? Jukebox ?: return
+        if (!isJukeboxEmpty(jukebox)) return
+
+        val discId = plugin.discManager.getDiscIdFromItem(event.item) ?: return
+        if (plugin.discManager.getDisc(discId) == null) return
+
+        val dropper = event.block.state as? Dropper ?: return
+        val inv = dropper.inventory
+        var consumedItem: org.bukkit.inventory.ItemStack? = null
+        for (slot in 0 until inv.size) {
+            val stack = inv.getItem(slot) ?: continue
+            if (plugin.discManager.getDiscIdFromItem(stack) == discId) {
+                consumedItem = stack.clone().apply { amount = 1 }
+                if (stack.amount > 1) {
+                    stack.amount -= 1
+                    inv.setItem(slot, stack)
+                } else {
+                    inv.setItem(slot, null)
+                }
+                break
+            }
+        }
+        if (consumedItem == null) return
+
+        event.isCancelled = true
+        monitoredJukeboxes.add(targetLoc)
+        insertAndPlayCustomDiscFromAutomation(targetBlock, jukebox, consumedItem, discId)
+    }
+
+    private fun pollHopperJukeboxes() {
+        if (monitoredJukeboxes.isEmpty()) return
+        val now = System.currentTimeMillis()
+        val stale = mutableListOf<Location>()
+
+        for (loc in monitoredJukeboxes.toList()) {
+            if (activeJukeboxes.containsKey(loc)) continue
+            if (now < (hopperCooldownUntil[loc] ?: 0L)) continue
+            if (!loc.isChunkLoaded) continue
+
+            val block = loc.block
+            if (block.type != Material.JUKEBOX) {
+                stale.add(loc)
+                continue
+            }
+
+            val jukebox = block.state as? Jukebox ?: continue
+            if (!isJukeboxEmpty(jukebox)) continue
+
+            for (face in FEED_FACES) {
+                val neighbor = block.getRelative(face)
+                if (neighbor.type != Material.HOPPER) continue
+                val hopperData = neighbor.blockData as? HopperBlockData ?: continue
+                if (!hopperData.isEnabled || hopperData.facing != face.oppositeFace) continue
+
+                val hopper = neighbor.state as? Hopper ?: continue
+                val inv = hopper.inventory
+                var fed = false
+                for (slot in 0 until inv.size) {
+                    val stack = inv.getItem(slot) ?: continue
+                    if (!plugin.discManager.isCustomDisc(stack)) continue
+                    val discId = plugin.discManager.getDiscIdFromItem(stack) ?: continue
+                    if (plugin.discManager.getDisc(discId) == null) continue
+
+                    val placedItem = stack.clone().apply { amount = 1 }
+                    if (stack.amount > 1) {
+                        stack.amount -= 1
+                        inv.setItem(slot, stack)
+                    } else {
+                        inv.setItem(slot, null)
+                    }
+
+                    insertAndPlayCustomDiscFromAutomation(block, jukebox, placedItem, discId)
+                    fed = true
+                    break
+                }
+                if (fed) break
+            }
+        }
+
+        if (stale.isNotEmpty()) {
+            monitoredJukeboxes.removeAll(stale.toSet())
+        }
+    }
+
+    private fun insertAndPlayCustomDiscFromAutomation(
+        block: org.bukkit.block.Block,
+        jukebox: Jukebox,
+        placedItem: org.bukkit.inventory.ItemStack,
+        discId: String
+    ) {
+        try {
+            jukebox.inventory.setItem(0, placedItem)
+        } catch (e: Exception) {
+            try { jukebox.setRecord(placedItem) } catch (_: Exception) {}
+        }
+        jukebox.update(true, false)
+        try { jukebox.stopPlaying() } catch (_: Exception) {}
+
+        val disc = plugin.discManager.getDisc(discId) ?: return
+        playCustomDiscSound(block.world, block.location, discId)
+
+        val msg = Component.text("Now Playing: ${disc.name}", NamedTextColor.AQUA)
+        block.world.getNearbyPlayers(block.location, getJukeboxRange()).forEach { p ->
+            p.sendActionBar(msg)
+        }
+        startVisuals(block.location, disc.name, disc.author, disc.durationSeconds, discId)
+    }
+
+    private fun tryTransferToBottomHopper(location: Location, discItem: org.bukkit.inventory.ItemStack): Boolean {
+        val belowBlock = location.block.getRelative(BlockFace.DOWN)
+        if (belowBlock.type != Material.HOPPER) return false
+        val hopperData = belowBlock.blockData as? HopperBlockData ?: return false
+        if (!hopperData.isEnabled) return false
+        val hopper = belowBlock.state as? Hopper ?: return false
+
+        val single = discItem.clone().apply { amount = 1 }
+        val leftover = hopper.inventory.addItem(single)
+        return leftover.isEmpty()
+    }
+
+    private fun isJukeboxEmpty(jukebox: Jukebox): Boolean {
+        return try {
+            val item = jukebox.inventory.getItem(0)
+            item == null || item.type == Material.AIR
+        } catch (e: Exception) {
+            try { !jukebox.hasRecord() } catch (_: Exception) { true }
         }
     }
 }
