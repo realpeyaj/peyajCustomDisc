@@ -43,6 +43,53 @@
   </tr>
 </table>
 
+<details>
+<summary><strong>Quick Setup (Paper / Purpur &amp; Fabric)</strong></summary>
+
+<br />
+
+**Paper / Purpur**
+1. Place the Paper JAR in your `plugins/` folder and start the server once.
+2. Open `plugins/peyajCustomDisc/config.yml` and set `web-port` to an open port **separate from `25565`** (e.g. `8080`) and `public-url` to your server's public IP or domain with that port (e.g. `http://your-server-ip:8080`) **before adding discs**.
+3. Restart and run `/disc web` in-game to open the Disc Creator and upload your first track.
+
+**Fabric**
+1. Place the Fabric JAR (`1.21.x` or `26.x`) in your `mods/` folder and start the server once.
+2. Open `config/peyajCustomDisc/config.json` and set `webPort` (separate from `25565`) and `publicUrl` **before adding discs**.
+3. Restart and run `/disc web` in-game to upload tracks and give discs via `/disc give`.
+
+*FFmpeg is bundled inside the JAR with zero extra setup. On Geyser servers, newly created discs require a full `/restart` once so Bedrock clients load the new item texture (replacing audio on an existing disc does not).*
+
+</details>
+
+<details>
+<summary><strong>Commands</strong></summary>
+
+<br />
+
+| Command | Description | Access |
+| :--- | :--- | :--- |
+| `/disc web` | Generate a one-time Web Studio login link | Admin |
+| `/disc give <player> <id>` | Give a custom music disc to a player | Admin |
+| `/disc list` | List all loaded custom discs | Admin |
+| `/disc play <id>` | Play a custom disc directly (portable) | Admin |
+| `/disc stop` | Stop custom disc music | Admin |
+| `/disc catalog` | Open the in-game disc catalog GUI (Paper) | Admin |
+| `/disc add <id> <url> <name> <author> [style]` | Add a disc from a direct URL (use `_` for spaces) | Admin |
+| `/disc delete <id>` | Delete a custom disc and its files | Admin |
+| `/disc reload` | Reload configuration and custom discs | Admin |
+| `/disc checkupdate` | Check Modrinth for a newer release (Paper) | Admin |
+| `/disc region set <region> <disc> [loop] [stereo]` | Assign music to a WorldGuard region (Paper) | Admin |
+| `/disc region add <region> <disc>` | Add a disc to a WorldGuard region playlist (Paper) | Admin |
+| `/disc region <loop\|stereo\|shuffle> <region> [on\|off]` | Configure region playback options (Paper) | Admin |
+| `/disc region <remove\|list>` | Remove or list WorldGuard region mappings (Paper) | Admin |
+
+*Permissions: `pjcustomdisc.admin` (all commands) and `jukeboxweb.admin` (`/disc web` & `/disc give`) on Paper; Operator Level 2 on Fabric.*
+
+</details>
+
+<br />
+
 <p align="center">
   <a href="https://modrinth.com/plugin/peyajcustomdisc"><img src="https://img.shields.io/modrinth/dt/peyajcustomdisc?style=for-the-badge&logo=modrinth&logoColor=white&label=Modrinth&color=815f97&labelColor=18141c" alt="Modrinth Downloads" /></a>
   &nbsp;
