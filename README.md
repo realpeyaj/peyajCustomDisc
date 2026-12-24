@@ -1,4 +1,4 @@
-<img src="assets/logo.png" alt="peyajCustomDisc" width="48" />
+<img src="https://raw.githubusercontent.com/realpeyaj/peyajCustomDisc/main/assets/logo.png" alt="peyajCustomDisc" width="48" />
 
 # peyajCustomDisc
 
