@@ -1,4 +1,6 @@
-<img src="https://raw.githubusercontent.com/realpeyaj/peyajCustomDisc/main/assets/logo.png" alt="peyajCustomDisc" width="48" />
+<div align="center">
+
+<img src="https://raw.githubusercontent.com/realpeyaj/peyajCustomDisc/main/assets/logo.png" alt="peyajCustomDisc" width="64" />
 
 # peyajCustomDisc
 
@@ -9,6 +11,8 @@ Custom music discs for Minecraft servers. Upload an audio file, paint a 16x16 te
 [![Players](https://img.shields.io/bstats/players/32671?style=flat-square&label=players&labelColor=18181b&color=27272a)](https://bstats.org/plugin/bukkit/peyajCustomDisc/32671)
 [![Loaders](https://img.shields.io/badge/loaders-Paper%20%7C%20Fabric%20%7C%20NeoForge*-27272a?style=flat-square&labelColor=18181b)](https://modrinth.com/plugin/peyajcustomdisc)
 [![License](https://img.shields.io/badge/license-GPL--3.0-27272a?style=flat-square&labelColor=18181b)](https://www.gnu.org/licenses/gpl-3.0.en.html)
+
+</div>
 
 ## Features
 
@@ -103,4 +107,8 @@ jukebox:
 
 ## Stats
 
+<div align="center">
+
 [![bStats](https://bstats.org/signatures/bukkit/peyajCustomDisc.svg)](https://bstats.org/plugin/bukkit/peyajCustomDisc/32671)
+
+</div>
