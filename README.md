@@ -1,98 +1,89 @@
-<p align="center">
-  <a href="https://modrinth.com/plugin/peyajcustomdisc">
-    <img src="assets/readme-banner.png" alt="peyajCustomDisc — Custom music discs for Paper, Fabric, and NeoForge" width="100%" />
-  </a>
-</p>
+<h1>
+  <img src="assets/logo.png" alt="peyajCustomDisc" width="36" align="absmiddle" />
+  &nbsp;peyajCustomDisc
+</h1>
 
-<p align="center">
-  <a href="https://modrinth.com/plugin/peyajcustomdisc"><img src="https://img.shields.io/modrinth/dt/peyajcustomdisc?label=Modrinth&color=ffadb8&style=flat-square" alt="Modrinth Downloads" /></a>
-  <a href="https://bstats.org/plugin/bukkit/peyajCustomDisc/32671"><img src="https://img.shields.io/bstats/servers/32671?label=Servers&color=1f1f27&style=flat-square" alt="bStats Servers" /></a>
-  <a href="https://bstats.org/plugin/bukkit/peyajCustomDisc/32671"><img src="https://img.shields.io/bstats/players/32671?label=Players&color=1f1f27&style=flat-square" alt="bStats Players" /></a>
-</p>
+Custom music discs for Minecraft servers. Upload an audio file, paint a 16x16 texture, and play it on Java and Bedrock with no client mod required.
 
-<details>
-<summary><strong>Requirements &amp; Platforms</strong></summary>
+[![Modrinth](https://img.shields.io/modrinth/dt/peyajcustomdisc?style=flat-square&label=modrinth&labelColor=18181b&color=815f97)](https://modrinth.com/plugin/peyajcustomdisc)
+[![Servers](https://img.shields.io/bstats/servers/32671?style=flat-square&label=servers&labelColor=18181b&color=27272a)](https://bstats.org/plugin/bukkit/peyajCustomDisc/32671)
+[![Players](https://img.shields.io/bstats/players/32671?style=flat-square&label=players&labelColor=18181b&color=27272a)](https://bstats.org/plugin/bukkit/peyajCustomDisc/32671)
+[![Loaders](https://img.shields.io/badge/loaders-Paper%20%7C%20Fabric%20%7C%20NeoForge*-27272a?style=flat-square&labelColor=18181b)](https://modrinth.com/plugin/peyajcustomdisc)
+[![License](https://img.shields.io/badge/license-GPL--3.0-27272a?style=flat-square&labelColor=18181b)](https://www.gnu.org/licenses/gpl-3.0.en.html)
 
-<br />
+## Features
 
-| Platform / Dependency | Supported Versions / Notes |
+- **Web Studio (`/disc web`)** — One-time browser login to upload audio and paint 16x16 disc textures
+- **Bundled FFmpeg** — Converts MP3, WAV, FLAC, M4A, MP4, WMA, AAC, and WebM to OGG automatically
+- **Automatic Packs** — Builds non-destructive Java `.zip` and Bedrock `.mcpack` resource packs
+- **Redstone & Hoppers** — Hopper/dropper auto-feeding, safe extraction after playback, and Shift-Right-Click looping
+- **Mob Dancing** — Nearby Allays and Parrots dance to custom discs without overlapping vanilla audio
+- **Region Music (Paper)** — Assign single tracks or shuffled playlists to WorldGuard regions
+- **Catalog & Holograms (Paper)** — Browse discs in `/disc catalog` with Now Playing displays
+- **Geyser Support** — Bedrock players hear custom audio and see custom textures and holograms
+
+## Compatibility
+
+| Target | Version |
 |---|---|
-| Paper / Purpur | 1.21.x - 26.4 |
-| Fabric | 1.21.x and 26.x (up to 26.4) |
-| NeoForge | 1.21.1 and 26.x (coming soon) |
-| Java | Java 21+ (Java 25 for Minecraft 26.x) |
-| FFmpeg | Bundled inside the JAR for automatic audio conversion |
-| WorldGuard | Optional (Paper) — enables region music and playlists |
-| Geyser | Optional — Bedrock custom discs, textures, and holograms |
+| Paper / Purpur | `1.21.x` - `26.4` |
+| Fabric | `1.21.x`, `26.x` (up to `26.4`) |
+| NeoForge* | `1.21.1`, `26.x` (coming soon) |
+| Java | `21+` (`25` for Minecraft `26.x`) |
+| FFmpeg | Bundled |
+| WorldGuard | Optional (Paper region playlists) |
+| Geyser | Optional (Bedrock crossplay) |
 
-</details>
+## Quick Start
 
-<details>
-<summary><strong>Commands &amp; Permissions</strong></summary>
+1. Drop the JAR into `plugins/` (Paper) or `mods/` (Fabric) and start the server once.
+2. Set an open `web-port` (not `25565`) and your server's `public-url` in the config, then restart.
+3. Run `/disc web` in-game, upload an audio file, and give yourself the disc with `/disc give` or `/disc catalog`.
 
-<br />
-
-### Commands
+## Commands
 
 | Command | Description |
 |---|---|
-| `/disc web` | Generate a one-time admin login link to the Web Studio |
-| `/disc add <id> <url> <name> <author> [style]` | Download, convert, and add a custom disc (use underscores for spaces) |
-| `/disc delete <id>` | Delete a custom disc and its files |
+| `/disc web` | Generate a one-time Web Studio login link |
 | `/disc give <player> <id>` | Give a custom disc to a player |
 | `/disc list` | List all loaded discs |
 | `/disc play <id>` | Play a disc directly (portable) |
 | `/disc stop` | Stop custom disc music |
-| `/disc catalog` | Open the in-game disc catalog GUI (Paper) |
-| `/disc reload` | Reload config and custom discs |
-| `/disc checkupdate` | Check Modrinth for a newer release |
-| `/disc region set <region> <disc> [loop] [stereo]` | Assign a disc to a WorldGuard region (Paper) |
-| `/disc region add <region> <disc>` | Add another disc to a WorldGuard region playlist (Paper) |
-| `/disc region loop <region> [on\|off]` | Toggle or set looping for a region (Paper) |
-| `/disc region stereo <region> [on\|off]` | Toggle or set stereo audio for a region (Paper) |
-| `/disc region shuffle <region> [on\|off]` | Toggle or set playlist shuffle for a region (Paper) |
-| `/disc region remove <region>` | Remove music from a WorldGuard region (Paper) |
-| `/disc region list` | List configured WorldGuard region mappings (Paper) |
-
-### Adding Discs
-
-The recommended way to add discs is through the **Web Studio** (`/disc web`). Upload MP3, WAV, FLAC, M4A, MP4, WMA, AAC, WebM, or OGG files, paint a 16x16 disc texture, and save — conversion and resource pack building run automatically.
-
-You can also add discs directly in-game from a direct audio URL:
+| `/disc catalog` | Open the in-game disc catalog (Paper) |
+| `/disc add <id> <url> <name> <author> [style]` | Add a disc from a direct URL (use `_` for spaces) |
+| `/disc delete <id>` | Delete a custom disc and its files |
+| `/disc reload` | Reload config and discs |
+| `/disc region set <region> <disc> [loop] [stereo]` | Set WorldGuard region music (Paper) |
+| `/disc region add <region> <disc>` | Add a track to a region playlist (Paper) |
+| `/disc region <loop\|stereo\|shuffle> <region> [on\|off]` | Configure region playback (Paper) |
+| `/disc region remove <region>` | Remove region music (Paper) |
+| `/disc region list` | List region mappings (Paper) |
 
 ```text
 /disc add rushe https://mywebsite.com/audio/rushe.mp3 Rush_E Sheet_Music_Boss relic
 ```
 
-Use underscores (`_`) for spaces in the track name and author. The final `style` argument is optional.
+## Permissions
 
-### Permissions
-
-| Permission | Description |
+| Node | Scope |
 |---|---|
-| `pjcustomdisc.admin` | Access to all `/disc` commands (Paper) |
-| `jukeboxweb.admin` | Access to `/disc web` and `/disc give` (Paper) |
-| Operator Level 2 | Default command permission on Fabric and NeoForge |
+| `pjcustomdisc.admin` | All `/disc` commands (Paper) |
+| `jukeboxweb.admin` | `/disc web` and `/disc give` (Paper) |
+| `OP Level 2` | Default permission on Fabric and NeoForge |
 
-</details>
-
-<details>
-<summary><strong>Configuration &amp; Important Notes</strong></summary>
-
-<br />
+## Configuration
 
 > [!IMPORTANT]
-> **Configure `web-port` and `public-url` FIRST before creating or adding custom discs.**
-> 1. Set **`web-port`** to an open/allocated port on your host (internal bind port for the web studio and resource pack server).
-> 2. Set **`public-url`** to your server's public IP or domain and port. Resource pack download URLs are built from this value; adding discs before setting it sends players `localhost` URLs that will fail.
+> **Set `web-port` and `public-url` before adding discs.**
+> `public-url` is used to build resource pack download links sent to players. Adding discs while it still points to `localhost` will cause pack downloads to fail.
 
 > [!WARNING]
-> **Do NOT use your Minecraft server port (default `25565`) for `web-port`.**
-> The web studio and pack server run as a separate HTTP service. Allocate a separate port (such as `8080` or `25566`) to avoid a `BindException` on startup.
+> **Do not use port `25565` for `web-port`.**
+> The web studio and pack host run on their own HTTP port (e.g. `8080` or `25566`). Reusing your Minecraft port causes a `BindException`.
 
 > [!WARNING]
-> **Geyser Users & Bedrock Textures**
-> When `auto-reload-geyser: true` is enabled, `/geyser reload` runs automatically after disc changes. Geyser cannot hot-reload brand-new resource pack textures while running, so newly created discs may appear as Paper on Bedrock until a full server `/restart` (replacing audio for an existing disc does not require a restart).
+> **Geyser Bedrock textures require a full restart on new discs.**
+> Geyser cannot hot-reload brand-new item textures while running. New discs appear as Paper on Bedrock until a full `/restart` (replacing audio on an existing disc does not require a restart).
 
 ```yaml
 # config.yml (Paper)
@@ -100,11 +91,9 @@ web-port: 8080
 public-url: "http://your-server-ip:8080"
 haproxy-support: false
 
-# Region music (managed via /disc region commands)
 region-music:
   spawn: "my_disc_id"
 
-# Jukebox settings
 jukebox:
   volume: 1.0
   pitch: 1.0
@@ -113,17 +102,6 @@ jukebox:
   enable-particles: true
 ```
 
-</details>
+## Stats
 
-<details>
-<summary><strong>Live Stats (bStats)</strong></summary>
-
-<br />
-
-<p align="center">
-  <a href="https://bstats.org/plugin/bukkit/peyajCustomDisc/32671">
-    <img src="https://bstats.org/signatures/bukkit/peyajCustomDisc.svg" alt="bStats Chart" />
-  </a>
-</p>
-
-</details>
+[![bStats](https://bstats.org/signatures/bukkit/peyajCustomDisc.svg)](https://bstats.org/plugin/bukkit/peyajCustomDisc/32671)
