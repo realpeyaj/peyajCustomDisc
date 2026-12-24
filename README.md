@@ -1,7 +1,6 @@
-<h1>
-  <img src="assets/logo.png" alt="peyajCustomDisc" width="36" align="absmiddle" />
-  &nbsp;peyajCustomDisc
-</h1>
+<img src="assets/logo.png" alt="peyajCustomDisc" width="48" />
+
+# peyajCustomDisc
 
 Custom music discs for Minecraft servers. Upload an audio file, paint a 16x16 texture, and play it on Java and Bedrock with no client mod required.
 
