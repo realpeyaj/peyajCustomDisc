@@ -4,11 +4,11 @@ import java.io.BufferedInputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.InputStream
 import java.net.URL
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.util.zip.ZipInputStream
-import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
 import org.tukaani.xz.XZInputStream
 
 object FFmpegManager {
@@ -137,26 +137,114 @@ object FFmpegManager {
     }
 
     private fun untarxz(tarXzFile: File, destDir: File) {
+        val canonicalDest = destDir.canonicalFile
         FileInputStream(tarXzFile).use { fis ->
             BufferedInputStream(fis).use { bis ->
                 XZInputStream(bis).use { xzis ->
-                    TarArchiveInputStream(xzis).use { tarIn ->
-                        var entry = tarIn.nextTarEntry
-                        while (entry != null) {
-                            val newFile = File(destDir, entry.name)
-                            if (entry.isDirectory) {
-                                newFile.mkdirs()
-                            } else {
-                                newFile.parentFile.mkdirs()
-                                FileOutputStream(newFile).use { fos ->
-                                    tarIn.copyTo(fos)
-                                }
-                            }
-                            entry = tarIn.nextTarEntry
-                        }
-                    }
+                    extractTarStream(xzis, canonicalDest)
                 }
             }
         }
+    }
+
+    private fun extractTarStream(input: InputStream, canonicalDest: File) {
+        val header = ByteArray(512)
+        val buffer = ByteArray(8192)
+        var pendingLongName: String? = null
+
+        while (readFully(input, header) == 512) {
+            if (header.all { it == 0.toByte() }) break
+
+            val rawName = readNullTerminated(header, 0, 100)
+            val prefix = readNullTerminated(header, 345, 155)
+            val typeFlag = header[156].toInt().toChar()
+            val size = parseOctal(header, 124, 12)
+            val padding = ((512 - (size % 512)) % 512).toInt()
+
+            if (typeFlag == 'L') {
+                val longNameBytes = ByteArray(size.toInt())
+                readFully(input, longNameBytes)
+                skipExact(input, padding.toLong())
+                pendingLongName = String(longNameBytes, Charsets.UTF_8).trimEnd('\u0000', '\n', '\r')
+                continue
+            }
+
+            val entryName = pendingLongName ?: if (prefix.isNotEmpty()) "$prefix/$rawName" else rawName
+            pendingLongName = null
+
+            val isDir = typeFlag == '5' || entryName.endsWith("/")
+            val isRegular = typeFlag == '0' || typeFlag == '\u0000'
+
+            if (entryName.isNotEmpty() && (isDir || isRegular)) {
+                val target = File(canonicalDest, entryName).canonicalFile
+                if (!target.path.startsWith(canonicalDest.path + File.separator) && target != canonicalDest) {
+                    skipExact(input, size + padding)
+                    continue
+                }
+                if (isDir) {
+                    target.mkdirs()
+                    skipExact(input, size + padding)
+                } else {
+                    target.parentFile?.mkdirs()
+                    FileOutputStream(target).use { fos ->
+                        var remaining = size
+                        while (remaining > 0) {
+                            val toRead = minOf(buffer.size.toLong(), remaining).toInt()
+                            val n = input.read(buffer, 0, toRead)
+                            if (n <= 0) break
+                            fos.write(buffer, 0, n)
+                            remaining -= n
+                        }
+                    }
+                    skipExact(input, padding.toLong())
+                }
+            } else {
+                skipExact(input, size + padding)
+            }
+        }
+    }
+
+    private fun readFully(input: InputStream, buf: ByteArray): Int {
+        var offset = 0
+        while (offset < buf.size) {
+            val n = input.read(buf, offset, buf.size - offset)
+            if (n < 0) break
+            offset += n
+        }
+        return offset
+    }
+
+    private fun skipExact(input: InputStream, bytes: Long) {
+        var remaining = bytes
+        val skipBuf = ByteArray(4096)
+        while (remaining > 0) {
+            val toRead = minOf(skipBuf.size.toLong(), remaining).toInt()
+            val n = input.read(skipBuf, 0, toRead)
+            if (n <= 0) break
+            remaining -= n
+        }
+    }
+
+    private fun readNullTerminated(buf: ByteArray, offset: Int, length: Int): String {
+        var end = offset
+        val limit = offset + length
+        while (end < limit && buf[end] != 0.toByte()) end++
+        return String(buf, offset, end - offset, Charsets.UTF_8)
+    }
+
+    private fun parseOctal(buf: ByteArray, offset: Int, length: Int): Long {
+        var result = 0L
+        val limit = offset + length
+        for (i in offset until limit) {
+            val b = buf[i].toInt() and 0xFF
+            if (b == 0 || b == ' '.code) {
+                if (result != 0L) break
+                continue
+            }
+            if (b in '0'.code..'7'.code) {
+                result = (result shl 3) + (b - '0'.code)
+            }
+        }
+        return result
     }
 }

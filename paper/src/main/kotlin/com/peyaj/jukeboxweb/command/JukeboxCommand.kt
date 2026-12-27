@@ -79,7 +79,11 @@ class JukeboxCommand(private val plugin: PeyajCustomDisc) : CommandExecutor, Tab
             val item = plugin.discManager.createDiscItem(discId)
             
             if (item != null) {
-                target.inventory.addItem(item)
+                target.scheduler.run(plugin, {
+                    if (target.isOnline) {
+                        target.inventory.addItem(item)
+                    }
+                }, null)
                 sender.sendMessage(Component.text("Given disc $discId to ${target.name}", NamedTextColor.GREEN))
             } else {
                 sender.sendMessage(Component.text("Disc $discId not found.", NamedTextColor.RED))
@@ -257,12 +261,10 @@ class JukeboxCommand(private val plugin: PeyajCustomDisc) : CommandExecutor, Tab
                 plugin.regionMusicManager?.reload()
 
                 if (needsPackRebuild) {
-                    plugin.server.scheduler.runTaskAsynchronously(plugin, Runnable {
+                    plugin.server.asyncScheduler.runNow(plugin) {
                         plugin.packGenerator.buildResourcePack(plugin.discManager.getAllDiscs())
-                        plugin.server.scheduler.runTask(plugin, Runnable {
-                            com.peyaj.jukeboxweb.pack.PackUpdater.updateAllPlayers(plugin)
-                        })
-                    })
+                        com.peyaj.jukeboxweb.pack.PackUpdater.updateAllPlayers(plugin)
+                    }
                 }
                 
                 val loopStatus = if (loop) "ON (Repeating)" else "OFF (Plays Once)"
@@ -412,12 +414,10 @@ class JukeboxCommand(private val plugin: PeyajCustomDisc) : CommandExecutor, Tab
                 plugin.regionMusicManager?.reload()
 
                 if (needsPackRebuild) {
-                    plugin.server.scheduler.runTaskAsynchronously(plugin, Runnable {
+                    plugin.server.asyncScheduler.runNow(plugin) {
                         plugin.packGenerator.buildResourcePack(plugin.discManager.getAllDiscs())
-                        plugin.server.scheduler.runTask(plugin, Runnable {
-                            com.peyaj.jukeboxweb.pack.PackUpdater.updateAllPlayers(plugin)
-                        })
-                    })
+                        com.peyaj.jukeboxweb.pack.PackUpdater.updateAllPlayers(plugin)
+                    }
                 }
 
                 val stateStr = if (newStereo) "ON (2-Channel Background Audio)" else "OFF (Mono Spatial Audio)"
@@ -614,7 +614,7 @@ class JukeboxCommand(private val plugin: PeyajCustomDisc) : CommandExecutor, Tab
 
             sender.sendMessage(Component.text("Downloading and converting disc audio in the background...", NamedTextColor.YELLOW))
 
-            plugin.server.scheduler.runTaskAsynchronously(plugin, Runnable {
+            plugin.server.asyncScheduler.runNow(plugin) {
                 try {
                     val url = java.net.URL(urlStr)
                     val connection = url.openConnection()
@@ -628,7 +628,7 @@ class JukeboxCommand(private val plugin: PeyajCustomDisc) : CommandExecutor, Tab
 
                     if (!isValidInput) {
                         sender.sendMessage(Component.text("Invalid format. Supported: .ogg (Direct), .mp3, .wav, .flac, .m4a, .mp4, .wma, .aac", NamedTextColor.RED))
-                        return@Runnable
+                        return@runNow
                     }
 
                     val targetOgg = java.io.File(plugin.dataFolder, "discs/$discId.ogg")
@@ -639,7 +639,7 @@ class JukeboxCommand(private val plugin: PeyajCustomDisc) : CommandExecutor, Tab
                     if (!isOgg) {
                         if (!com.peyaj.jukeboxweb.util.AudioConverter.isFFmpegAvailable()) {
                             sender.sendMessage(Component.text("Conversion failed: FFmpeg not installed on server host OS.", NamedTextColor.RED))
-                            return@Runnable
+                            return@runNow
                         }
 
                         val ext = filename.substringAfterLast('.', "tmp")
@@ -658,7 +658,7 @@ class JukeboxCommand(private val plugin: PeyajCustomDisc) : CommandExecutor, Tab
 
                         if (!result.first) {
                             sender.sendMessage(Component.text("Conversion Failed. Check server console.", NamedTextColor.RED))
-                            return@Runnable
+                            return@runNow
                         }
                         durationSeconds = result.second
                     } else {
@@ -684,23 +684,15 @@ class JukeboxCommand(private val plugin: PeyajCustomDisc) : CommandExecutor, Tab
                         style = style
                     )
 
-                    // Sync back to main thread
-                    plugin.server.scheduler.runTask(plugin, Runnable {
-                        plugin.discManager.addDisc(disc)
-                        
-                        plugin.server.scheduler.runTaskAsynchronously(plugin, Runnable {
-                            plugin.packGenerator.buildResourcePack(plugin.discManager.getAllDiscs())
-                            plugin.server.scheduler.runTask(plugin, Runnable {
-                                com.peyaj.jukeboxweb.pack.PackUpdater.updateAllPlayers(plugin)
-                                sender.sendMessage(Component.text("✔ Custom disc '$discId' added successfully! Resource pack rebuilt.", NamedTextColor.GREEN))
-                            })
-                        })
-                    })
+                    plugin.discManager.addDisc(disc)
+                    plugin.packGenerator.buildResourcePack(plugin.discManager.getAllDiscs())
+                    com.peyaj.jukeboxweb.pack.PackUpdater.updateAllPlayers(plugin)
+                    sender.sendMessage(Component.text("Custom disc '$discId' added successfully! Resource pack rebuilt.", NamedTextColor.GREEN))
                 } catch (e: Exception) {
                     sender.sendMessage(Component.text("Failed to add custom disc: ${e.message}", NamedTextColor.RED))
                     plugin.logger.warning("Failed to add custom disc via command: ${e.message}")
                 }
-            })
+            }
 
             return true
         }
@@ -719,13 +711,11 @@ class JukeboxCommand(private val plugin: PeyajCustomDisc) : CommandExecutor, Tab
             val deleted = plugin.discManager.deleteDisc(discId)
             
             if (deleted) {
-                plugin.server.scheduler.runTaskAsynchronously(plugin, Runnable {
+                plugin.server.asyncScheduler.runNow(plugin) {
                     plugin.packGenerator.buildResourcePack(plugin.discManager.getAllDiscs())
-                    plugin.server.scheduler.runTask(plugin, Runnable {
-                        com.peyaj.jukeboxweb.pack.PackUpdater.updateAllPlayers(plugin)
-                        sender.sendMessage(Component.text("✔ Custom disc '$discId' deleted successfully! Resource pack rebuilt.", NamedTextColor.GREEN))
-                    })
-                })
+                    com.peyaj.jukeboxweb.pack.PackUpdater.updateAllPlayers(plugin)
+                    sender.sendMessage(Component.text("Custom disc '$discId' deleted successfully! Resource pack rebuilt.", NamedTextColor.GREEN))
+                }
             } else {
                 sender.sendMessage(Component.text("Disc ID '$discId' not found.", NamedTextColor.RED))
             }

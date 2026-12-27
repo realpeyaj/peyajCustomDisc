@@ -1,7 +1,7 @@
 package com.peyaj.jukeboxweb.fabric.config
 
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
-import com.fasterxml.jackson.module.kotlin.readValue
+import com.google.gson.GsonBuilder
+import org.slf4j.LoggerFactory
 import java.io.File
 
 data class FabricConfig(
@@ -17,9 +17,8 @@ data class FabricConfig(
     var required: Boolean = false
 ) {
     companion object {
-        private val mapper = jacksonObjectMapper().apply {
-            configure(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
-        }
+        private val logger = LoggerFactory.getLogger("peyajcustomdisc")
+        private val gson = GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create()
 
         fun load(configFile: File): FabricConfig {
             if (!configFile.exists()) {
@@ -29,10 +28,13 @@ data class FabricConfig(
                 return defaultConfig
             }
             return try {
-                val loaded = mapper.readValue<FabricConfig>(configFile)
+                val loaded = configFile.bufferedReader(Charsets.UTF_8).use { reader ->
+                    gson.fromJson(reader, FabricConfig::class.java)
+                } ?: FabricConfig()
                 save(configFile, loaded)
                 loaded
             } catch (e: Exception) {
+                logger.error("Failed to parse ${configFile.absolutePath}: ${e.message}. Falling back to defaults without overwriting the file.")
                 FabricConfig()
             }
         }
@@ -40,9 +42,9 @@ data class FabricConfig(
         fun save(configFile: File, config: FabricConfig) {
             try {
                 configFile.parentFile?.mkdirs()
-                mapper.writerWithDefaultPrettyPrinter().writeValue(configFile, config)
+                configFile.writeText(gson.toJson(config), Charsets.UTF_8)
             } catch (e: Exception) {
-                e.printStackTrace()
+                logger.error("Failed to save ${configFile.absolutePath}: ${e.message}")
             }
         }
     }

@@ -11,9 +11,6 @@ dependencies {
 
     implementation(project(":core"))
     shadow(project(":core"))
-
-    implementation("com.fasterxml.jackson.core:jackson-databind:2.15.2")
-    implementation("com.fasterxml.jackson.module:jackson-module-kotlin:2.17.0")
 }
 
 tasks.processResources {
@@ -40,7 +37,13 @@ tasks.shadowJar {
     exclude("org/apache/commons/codec/**")
     exclude("kotlin/**")
     exclude("kotlinx/**")
+    exclude("META-INF/versions/**/kotlin/**")
+    exclude("META-INF/versions/**/kotlinx/**")
     exclude("_COROUTINE/**")
+    exclude("jakarta/servlet/resources/**")
+    exclude("javax/servlet/resources/**")
+    exclude("module-info.class")
+    exclude("META-INF/versions/**/module-info.class")
 }
 
 tasks.build {

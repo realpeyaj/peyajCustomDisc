@@ -1,8 +1,6 @@
 package com.peyaj.jukeboxweb.neoforge.config
 
-import com.fasterxml.jackson.databind.DeserializationFeature
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
-import com.fasterxml.jackson.module.kotlin.readValue
+import com.google.gson.GsonBuilder
 import org.slf4j.LoggerFactory
 import java.io.File
 
@@ -20,9 +18,7 @@ data class NeoForgeConfig(
 ) {
     companion object {
         private val logger = LoggerFactory.getLogger("peyajcustomdisc")
-        private val mapper = jacksonObjectMapper().apply {
-            configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
-        }
+        private val gson = GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create()
 
         fun load(configFile: File): NeoForgeConfig {
             if (!configFile.exists()) {
@@ -32,7 +28,9 @@ data class NeoForgeConfig(
                 return defaultConfig
             }
             return try {
-                val loaded = mapper.readValue<NeoForgeConfig>(configFile)
+                val loaded = configFile.bufferedReader(Charsets.UTF_8).use { reader ->
+                    gson.fromJson(reader, NeoForgeConfig::class.java)
+                } ?: NeoForgeConfig()
                 save(configFile, loaded)
                 loaded
             } catch (e: Exception) {
@@ -44,7 +42,7 @@ data class NeoForgeConfig(
         fun save(configFile: File, config: NeoForgeConfig) {
             try {
                 configFile.parentFile?.mkdirs()
-                mapper.writerWithDefaultPrettyPrinter().writeValue(configFile, config)
+                configFile.writeText(gson.toJson(config), Charsets.UTF_8)
             } catch (e: Exception) {
                 logger.error("Failed to save ${configFile.absolutePath}: ${e.message}")
             }

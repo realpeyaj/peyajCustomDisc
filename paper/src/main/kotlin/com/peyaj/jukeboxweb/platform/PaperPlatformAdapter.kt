@@ -20,7 +20,7 @@ class PaperPlatformAdapter(private val plugin: PeyajCustomDisc) : JukeboxPlatfor
 
     override fun runSync(task: Runnable) {
         if (plugin.isEnabled) {
-            plugin.server.scheduler.runTask(plugin, task)
+            plugin.server.globalRegionScheduler.execute(plugin, task)
         } else {
             task.run()
         }
@@ -28,7 +28,7 @@ class PaperPlatformAdapter(private val plugin: PeyajCustomDisc) : JukeboxPlatfor
 
     override fun runAsync(task: Runnable) {
         if (plugin.isEnabled) {
-            plugin.server.scheduler.runTaskAsynchronously(plugin, task)
+            plugin.server.asyncScheduler.runNow(plugin) { task.run() }
         } else {
             java.util.concurrent.ForkJoinPool.commonPool().execute(task)
         }
@@ -39,7 +39,11 @@ class PaperPlatformAdapter(private val plugin: PeyajCustomDisc) : JukeboxPlatfor
     }
 
     override fun dispatchCommand(command: String) {
-        plugin.server.dispatchCommand(plugin.server.consoleSender, command)
+        if (plugin.isEnabled) {
+            plugin.server.globalRegionScheduler.execute(plugin) {
+                plugin.server.dispatchCommand(plugin.server.consoleSender, command)
+            }
+        }
     }
 
     override fun logInfo(message: String) {

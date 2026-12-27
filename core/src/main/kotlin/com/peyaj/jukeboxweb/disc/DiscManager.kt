@@ -1,7 +1,7 @@
 package com.peyaj.jukeboxweb.disc
 
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
-import com.fasterxml.jackson.module.kotlin.readValue
+import com.google.gson.GsonBuilder
+import com.google.gson.reflect.TypeToken
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
@@ -11,25 +11,34 @@ open class DiscManager(
     private val logSevere: (String, Throwable?) -> Unit = { _, _ -> }
 ) {
     private val discsFile = File(dataFolder, "discs.json")
-    private val mapper = jacksonObjectMapper()
+    private val gson = GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create()
+    private val discListType = object : TypeToken<List<CustomDisc>>() {}.type
     protected val discs = ConcurrentHashMap<String, CustomDisc>()
 
     fun loadDiscs() {
         if (!discsFile.exists()) {
             discsFile.parentFile.mkdirs()
-            mapper.writeValue(discsFile, emptyList<CustomDisc>())
+            discsFile.writeText("[]")
             return
         }
 
         try {
-            val loaded: List<CustomDisc> = mapper.readValue(discsFile)
+            val loaded: List<CustomDisc> = discsFile.bufferedReader(Charsets.UTF_8).use { reader ->
+                gson.fromJson<List<CustomDisc>>(reader, discListType)
+            } ?: emptyList()
+
             discs.clear()
             var modified = false
             var currentMaxCmd = loaded.maxOfOrNull { it.customModelData } ?: 10000
             if (currentMaxCmd < 10000) currentMaxCmd = 10000
 
             loaded.forEach { d ->
-                var updated = d
+                // Guard against legacy null fields from older JSON files
+                @Suppress("USELESS_ELVIS")
+                var updated = d.copy(
+                    lore = d.lore ?: emptyList(),
+                    style = d.style ?: "cat"
+                )
                 if (updated.customModelData == 0) {
                     currentMaxCmd++
                     updated = updated.copy(customModelData = currentMaxCmd)
@@ -61,7 +70,8 @@ open class DiscManager(
 
     fun saveDiscs() {
         try {
-            mapper.writeValue(discsFile, discs.values.toList())
+            discsFile.parentFile?.mkdirs()
+            discsFile.writeText(gson.toJson(discs.values.toList()), Charsets.UTF_8)
         } catch (e: Exception) {
             logSevere("Failed to save discs.json: ${e.message}", e)
         }

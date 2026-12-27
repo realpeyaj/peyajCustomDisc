@@ -1,6 +1,6 @@
 package com.peyaj.jukeboxweb.pack
 
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import com.google.gson.GsonBuilder
 import com.peyaj.jukeboxweb.disc.CustomDisc
 import java.io.File
 import java.io.FileInputStream
@@ -19,7 +19,18 @@ class PackGenerator(
 
     private val packFolder = File(dataFolder, "pack")
     private val zipFile = File(dataFolder, "peyajCD-Java.zip")
-    private val mapper = jacksonObjectMapper()
+    private val gson = GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create()
+
+    private fun writeJson(file: File, value: Any) {
+        file.writeText(gson.toJson(value), Charsets.UTF_8)
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun readJsonMap(file: File): Map<String, Any?>? {
+        return file.bufferedReader(Charsets.UTF_8).use { reader ->
+            gson.fromJson(reader, Map::class.java) as? Map<String, Any?>
+        }
+    }
     private val bedrockPackFile = File(dataFolder, "peyajCD-Bedrock.mcpack")
     private val bedrockFolder = File(dataFolder, "bedrock_pack")
 
@@ -37,7 +48,7 @@ class PackGenerator(
         }.sorted().joinToString("|")
         
         if (!force && packMetaFile.exists() && zipFile.exists() && bedrockPackFile.exists()) {
-            val existingMeta = try { mapper.readValue(packMetaFile, Map::class.java) } catch (e: Exception) { null }
+            val existingMeta = try { readJsonMap(packMetaFile) } catch (e: Exception) { null }
             if (existingMeta != null && existingMeta["discHash"] == currentDiscHash && existingMeta["generatorVersion"] == "2.7") {
                 logInfo("Discs haven't changed. Skipping pack generation to preserve hashes!")
                 return
@@ -264,10 +275,10 @@ class PackGenerator(
                     "layer0" to "peyajcustomdisc:item/disc/$discCleanId"
                 )
             )
-            mapper.writerWithDefaultPrettyPrinter().writeValue(mcModelFile, modelContent)
-            mapper.writerWithDefaultPrettyPrinter().writeValue(mcModelDirectFile, modelContent)
-            mapper.writerWithDefaultPrettyPrinter().writeValue(peyajModelFile, modelContent)
-            mapper.writerWithDefaultPrettyPrinter().writeValue(peyajDiscModelFile, modelContent)
+            writeJson(mcModelFile, modelContent)
+            writeJson(mcModelDirectFile, modelContent)
+            writeJson(peyajModelFile, modelContent)
+            writeJson(peyajDiscModelFile, modelContent)
 
             val overrideEntry = mapOf(
                 "predicate" to mapOf(
@@ -300,7 +311,7 @@ class PackGenerator(
                     ),
                     "overrides" to overrides
                 )
-                mapper.writerWithDefaultPrettyPrinter().writeValue(modelFile, modelData)
+                writeJson(modelFile, modelData)
 
                 // Modern items/*.json (1.21.4+ range_dispatch format)
                 val itemFile = File(mcItemsDir, "$styleName.json")
@@ -327,7 +338,7 @@ class PackGenerator(
                         )
                     )
                 )
-                mapper.writerWithDefaultPrettyPrinter().writeValue(itemFile, itemData)
+                writeJson(itemFile, itemData)
             } catch (e: Exception) {
                 logSevere("Failed to write model override for $styleName: ${e.message}")
             }
@@ -336,7 +347,7 @@ class PackGenerator(
         val namespaceDir = File(packFolder, "assets/peyajcustomdisc")
         if (!namespaceDir.exists()) namespaceDir.mkdirs()
         val soundsJsonFile = File(namespaceDir, "sounds.json")
-        mapper.writerWithDefaultPrettyPrinter().writeValue(soundsJsonFile, soundsMap)
+        writeJson(soundsJsonFile, soundsMap)
         
         zipFolder(packFolder, zipFile)
         logInfo("Java Resource pack generated at ${zipFile.absolutePath}")
@@ -363,7 +374,7 @@ class PackGenerator(
         }
 
         val geyserMappingsFile = File(customMappingsDir, "peyaj_mappings.json")
-        mapper.writerWithDefaultPrettyPrinter().writeValue(geyserMappingsFile, mapOf(
+        writeJson(geyserMappingsFile, mapOf(
             "format_version" to 2,
             "items" to geyserItemsMap
         ))
@@ -375,7 +386,7 @@ class PackGenerator(
         
         if (bedrockMetaFile.exists()) {
             try {
-                val existingMeta = mapper.readValue(bedrockMetaFile, Map::class.java)
+                val existingMeta = readJsonMap(bedrockMetaFile) ?: emptyMap()
                 val previousHash = existingMeta["discHash"] as? String ?: ""
                 val lastPatch = (existingMeta["patchVersion"] as? Number)?.toInt() ?: 0
                 patchVersion = lastPatch + 1
@@ -399,7 +410,7 @@ class PackGenerator(
             "discHash" to currentDiscHash
         )
         try {
-            mapper.writerWithDefaultPrettyPrinter().writeValue(bedrockMetaFile, updatedMeta)
+            writeJson(bedrockMetaFile, updatedMeta)
         } catch (e: Exception) {}
 
         val packVersion = listOf(1, 0, patchVersion)
@@ -423,17 +434,17 @@ class PackGenerator(
             )
         )
         val manifestFile = File(bedrockFolder, "manifest.json")
-        mapper.writerWithDefaultPrettyPrinter().writeValue(manifestFile, manifest)
+        writeJson(manifestFile, manifest)
 
         val itemTextureFile = File(bedrockFolder, "textures/item_texture.json")
-        mapper.writerWithDefaultPrettyPrinter().writeValue(itemTextureFile, mapOf(
+        writeJson(itemTextureFile, mapOf(
             "resource_pack_name" to "peyajCustomDisc",
             "texture_name" to "atlas.items",
             "texture_data" to itemTextureData
         ))
 
         val soundDefFile = File(bedrockFolder, "sounds/sound_definitions.json")
-        mapper.writerWithDefaultPrettyPrinter().writeValue(soundDefFile, mapOf(
+        writeJson(soundDefFile, mapOf(
             "format_version" to "1.14.0",
             "sound_definitions" to soundDefinitions
         ))
@@ -476,7 +487,7 @@ class PackGenerator(
                 val hasStereo = File(dataFolder, "discs/${it.id}_stereo.ogg").exists() || File(dataFolder, "discs/${cleanId}_stereo.ogg").exists()
                 "${it.id}:${it.name}:${it.style}:$hasStereo"
             }.sorted().joinToString("|")
-            mapper.writeValue(packMetaFile, mapOf(
+            writeJson(packMetaFile, mapOf(
                 "discHash" to currentDiscHash,
                 "generatorVersion" to "2.7"
             ))

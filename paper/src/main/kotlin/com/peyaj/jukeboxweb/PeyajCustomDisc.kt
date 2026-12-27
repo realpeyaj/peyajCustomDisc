@@ -60,19 +60,21 @@ class PeyajCustomDisc : JavaPlugin() {
             logSevere = { logger.severe(it) }
         )
         
-        // Ensure FFmpeg (Auto Download if needed)
-        FFmpegManager.ensureFFmpeg(
-            dataFolder = dataFolder,
-            logInfo = { logger.info(it) },
-            logWarning = { logger.warning(it) },
-            logSevere = { msg, err -> logger.severe(msg); err?.printStackTrace() }
-        )
+        // Ensure FFmpeg & initial resource pack off the startup thread so Paper/Folia boot never blocks
+        server.asyncScheduler.runNow(this) {
+            FFmpegManager.ensureFFmpeg(
+                dataFolder = dataFolder,
+                logInfo = { logger.info(it) },
+                logWarning = { logger.warning(it) },
+                logSevere = { msg, err -> logger.severe(msg); err?.printStackTrace() }
+            )
 
-        try {
-            packGenerator.buildResourcePack(discManager.getAllDiscs())
-            com.peyaj.jukeboxweb.pack.PackUpdater.updateGeyserPack(this)
-        } catch (e: Exception) {
-            logger.warning("Failed to build/deploy initial resource pack: ${e.message}")
+            try {
+                packGenerator.buildResourcePack(discManager.getAllDiscs())
+                com.peyaj.jukeboxweb.pack.PackUpdater.updateGeyserPack(this)
+            } catch (e: Exception) {
+                logger.warning("Failed to build/deploy initial resource pack: ${e.message}")
+            }
         }
 
         // Register Commands
@@ -148,6 +150,8 @@ class PeyajCustomDisc : JavaPlugin() {
         webServer?.stop()
         jukeboxListener?.disable()
         regionMusicManager?.disable()
+        try { server.asyncScheduler.cancelTasks(this) } catch (_: Throwable) {}
+        try { server.globalRegionScheduler.cancelTasks(this) } catch (_: Throwable) {}
         logger.info("peyajCustomDisc disabled!")
     }
     
@@ -159,16 +163,14 @@ class PeyajCustomDisc : JavaPlugin() {
         packGenerator.jukeboxRange = config.getDouble("jukebox.range", 64.0)
 
         // Force rebuild resource pack and update all connected players
-        server.scheduler.runTaskAsynchronously(this, Runnable {
+        server.asyncScheduler.runNow(this) {
             try {
                 packGenerator.buildResourcePack(discManager.getAllDiscs(), force = true)
-                server.scheduler.runTask(this, Runnable {
-                    com.peyaj.jukeboxweb.pack.PackUpdater.updateAllPlayers(this)
-                })
+                com.peyaj.jukeboxweb.pack.PackUpdater.updateAllPlayers(this)
             } catch (e: Exception) {
                 logger.warning("Failed to rebuild resource pack during reload: ${e.message}")
             }
-        })
+        }
 
         // Check for updates
         if (config.getBoolean("check-updates", true)) {

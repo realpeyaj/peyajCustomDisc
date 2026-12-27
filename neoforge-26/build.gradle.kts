@@ -21,9 +21,6 @@ dependencies {
 
     implementation(project(":core"))
     shade(project(":core"))
-
-    implementation("com.fasterxml.jackson.core:jackson-databind:2.15.2")
-    implementation("com.fasterxml.jackson.module:jackson-module-kotlin:2.17.0")
 }
 
 tasks.processResources {
@@ -80,6 +77,8 @@ tasks.shadowJar {
     exclude("META-INF/*.SF")
     exclude("META-INF/*.DSA")
     exclude("META-INF/*.RSA")
+    exclude("jakarta/servlet/resources/**")
+    exclude("javax/servlet/resources/**")
     exclude("module-info.class")
     exclude("META-INF/versions/**/module-info.class")
 
@@ -87,10 +86,6 @@ tasks.shadowJar {
     relocate("org.eclipse.jetty", "com.peyaj.jukeboxweb.libs.jetty")
     relocate("jakarta.servlet", "com.peyaj.jukeboxweb.libs.jakarta.servlet")
     relocate("javax.servlet", "com.peyaj.jukeboxweb.libs.javax.servlet")
-    relocate("com.fasterxml.jackson", "com.peyaj.jukeboxweb.libs.jackson")
-    relocate("net.kyori", "com.peyaj.jukeboxweb.libs.kyori")
-    relocate("net.bytebuddy", "com.peyaj.jukeboxweb.libs.bytebuddy")
-    relocate("org.apache.commons.compress", "com.peyaj.jukeboxweb.libs.commons.compress")
     relocate("org.tukaani.xz", "com.peyaj.jukeboxweb.libs.xz")
 }
 

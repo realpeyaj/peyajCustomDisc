@@ -10,7 +10,7 @@ dependencies {
     compileOnly("org.geysermc.geyser:api:2.4.2-SNAPSHOT")
     compileOnly("com.sk89q.worldedit:worldedit-bukkit:7.3.0")
 
-    implementation("org.bstats:bstats-bukkit:3.0.2")
+    implementation("org.bstats:bstats-bukkit:3.2.1")
 
     testImplementation(kotlin("test"))
 }
@@ -38,6 +38,13 @@ tasks.shadowJar {
     exclude("org/apache/commons/lang3/**")
     exclude("org/apache/commons/io/**")
     exclude("org/apache/commons/codec/**")
+    exclude("jakarta/servlet/resources/**")
+    exclude("javax/servlet/resources/**")
+    exclude("META-INF/*.SF")
+    exclude("META-INF/*.DSA")
+    exclude("META-INF/*.RSA")
+    exclude("module-info.class")
+    exclude("META-INF/versions/**/module-info.class")
     relocate("org.bstats", "com.peyaj.jukeboxweb.bstats")
 }
 

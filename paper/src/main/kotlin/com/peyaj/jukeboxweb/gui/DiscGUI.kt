@@ -1,6 +1,7 @@
 package com.peyaj.jukeboxweb.gui
 
 import com.peyaj.jukeboxweb.PeyajCustomDisc
+import io.papermc.paper.threadedregions.scheduler.ScheduledTask
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.format.NamedTextColor
 import org.bukkit.Bukkit
@@ -14,7 +15,8 @@ import org.bukkit.event.player.AsyncPlayerChatEvent
 import org.bukkit.inventory.Inventory
 import org.bukkit.inventory.InventoryHolder
 import org.bukkit.inventory.ItemStack
-import org.bukkit.scheduler.BukkitTask
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 class DiscGUI(private val plugin: PeyajCustomDisc) : Listener {
 
@@ -23,8 +25,8 @@ class DiscGUI(private val plugin: PeyajCustomDisc) : Listener {
         override fun getInventory(): Inventory = throw UnsupportedOperationException("Not supported")
     }
 
-    private val searchQueries = mutableMapOf<java.util.UUID, String>()
-    private val activePreviews = mutableMapOf<java.util.UUID, BukkitTask>()
+    private val searchQueries = ConcurrentHashMap<UUID, String>()
+    private val activePreviews = ConcurrentHashMap<UUID, ScheduledTask>()
 
     fun openCatalog(player: Player, page: Int) {
         val query = searchQueries[player.uniqueId] ?: ""
@@ -178,13 +180,17 @@ class DiscGUI(private val plugin: PeyajCustomDisc) : Listener {
                                 )
                                 player.sendMessage(Component.text("Previewing '${disc.name}' for ${duration}s...", NamedTextColor.YELLOW))
                                 
-                                val task = plugin.server.scheduler.runTaskLater(plugin, Runnable {
-                                    player.stopSound(net.kyori.adventure.sound.SoundStop.named(net.kyori.adventure.key.Key.key(soundKey)))
-                                    player.sendMessage(Component.text("Preview finished.", NamedTextColor.GRAY))
+                                val task = player.scheduler.runDelayed(plugin, {
+                                    if (player.isOnline) {
+                                        player.stopSound(net.kyori.adventure.sound.SoundStop.named(net.kyori.adventure.key.Key.key(soundKey)))
+                                        player.sendMessage(Component.text("Preview finished.", NamedTextColor.GRAY))
+                                    }
                                     activePreviews.remove(player.uniqueId)
-                                }, duration * 20L)
-                                
-                                activePreviews[player.uniqueId] = task
+                                }, null, duration * 20L)
+
+                                if (task != null) {
+                                    activePreviews[player.uniqueId] = task
+                                }
                             }
                         }
                     }
@@ -215,7 +221,8 @@ class DiscGUI(private val plugin: PeyajCustomDisc) : Listener {
         event.isCancelled = true
         val query = event.message.trim()
         
-        plugin.server.scheduler.runTask(plugin, Runnable {
+        player.scheduler.run(plugin, {
+            if (!player.isOnline) return@run
             if (query.equals("cancel", ignoreCase = true)) {
                 searchQueries.remove(player.uniqueId)
                 player.sendMessage(Component.text("Search cancelled.", NamedTextColor.RED))
@@ -229,6 +236,6 @@ class DiscGUI(private val plugin: PeyajCustomDisc) : Listener {
                 player.sendMessage(Component.text("Filtering by: '$query'", NamedTextColor.GREEN))
                 openCatalog(player, 0)
             }
-        })
+        }, null)
     }
 }

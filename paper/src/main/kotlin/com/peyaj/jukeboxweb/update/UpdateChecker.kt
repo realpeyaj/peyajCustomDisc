@@ -40,7 +40,7 @@ object UpdateChecker : Listener {
     }
 
     fun checkForUpdates(plugin: PeyajCustomDisc, notifyConsole: Boolean = false) {
-        plugin.server.scheduler.runTaskAsynchronously(plugin, Runnable {
+        plugin.server.asyncScheduler.runNow(plugin) {
             val latestVerNumber = fetchLatestVersion()
             if (latestVerNumber != null) {
                 cachedLatestVersion = latestVerNumber
@@ -53,7 +53,7 @@ object UpdateChecker : Listener {
                     updateAvailable = false
                 }
             }
-        })
+        }
     }
 
     fun fetchLatestVersion(): String? {
@@ -93,16 +93,13 @@ object UpdateChecker : Listener {
 
         val latest = cachedLatestVersion ?: return
 
-        // Delay 20 ticks (1 second) so it appears cleanly after join messages
-        org.bukkit.Bukkit.getScheduler().runTaskLater(
-            org.bukkit.Bukkit.getPluginManager().getPlugin("peyajCustomDisc") ?: return,
-            Runnable {
-                if (player.isOnline && updateAvailable) {
-                    sendUpdateNotification(player, currentVersion, latest)
-                }
-            },
-            20L
-        )
+        // Delay 20 ticks (1 second) on the player's entity scheduler so it works on both Paper and Folia
+        val plugin = PeyajCustomDisc.instance
+        player.scheduler.runDelayed(plugin, {
+            if (player.isOnline && updateAvailable) {
+                sendUpdateNotification(player, currentVersion, latest)
+            }
+        }, null, 20L)
     }
 
     fun sendUpdateNotification(player: Player, current: String, latest: String) {
@@ -139,7 +136,7 @@ object UpdateChecker : Listener {
         }
 
         sender.sendMessage(Component.text("Checking Modrinth for updates...", NamedTextColor.YELLOW))
-        plugin.server.scheduler.runTaskAsynchronously(plugin, Runnable {
+        plugin.server.asyncScheduler.runNow(plugin) {
             val latest = fetchLatestVersion()
             if (latest != null) {
                 cachedLatestVersion = latest
@@ -164,7 +161,7 @@ object UpdateChecker : Listener {
             } else {
                 sender.sendMessage(Component.text("Could not reach Modrinth API to check for updates.", NamedTextColor.RED))
             }
-        })
+        }
     }
 
     private fun isNewerVersion(current: String, latest: String): Boolean {

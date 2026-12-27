@@ -1,11 +1,14 @@
 package com.peyaj.jukeboxweb.web
 
+import com.google.gson.Gson
 import com.peyaj.jukeboxweb.disc.CustomDisc
 import com.peyaj.jukeboxweb.disc.DiscManager
 import com.peyaj.jukeboxweb.pack.PackGenerator
 import com.peyaj.jukeboxweb.platform.JukeboxPlatform
 import io.javalin.Javalin
+import io.javalin.json.JsonMapper
 import java.io.File
+import java.lang.reflect.Type
 import java.util.UUID
 
 class WebServer(
@@ -15,9 +18,14 @@ class WebServer(
 ) {
 
     private var app: Javalin? = null
+    private val gson = Gson()
 
     fun start(port: Int) {
         app = Javalin.create { config ->
+            config.jsonMapper(object : JsonMapper {
+                override fun toJsonString(obj: Any, type: Type): String = gson.toJson(obj, type)
+                override fun <T : Any> fromJsonString(json: String, targetType: Type): T = gson.fromJson(json, targetType)
+            })
             config.jetty.modifyServer { server ->
                 for (connector in server.connectors) {
                     if (connector is org.eclipse.jetty.server.AbstractConnector) {

@@ -1,6 +1,7 @@
 package com.peyaj.jukeboxweb.listener
 
 import com.peyaj.jukeboxweb.PeyajCustomDisc
+import io.papermc.paper.threadedregions.scheduler.ScheduledTask
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.format.NamedTextColor
 import org.bukkit.Bukkit
@@ -30,6 +31,7 @@ import org.bukkit.event.world.ChunkLoadEvent
 import org.bukkit.event.world.ChunkUnloadEvent
 import org.bukkit.inventory.EquipmentSlot
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 class JukeboxListener(private val plugin: PeyajCustomDisc) : Listener {
 
@@ -42,10 +44,13 @@ class JukeboxListener(private val plugin: PeyajCustomDisc) : Listener {
             BlockFace.WEST
         )
         private const val HOPPER_COOLDOWN_MS = 400L
+        private val IS_FOLIA: Boolean = runCatching {
+            Class.forName("io.papermc.paper.threadedregions.RegionizedServer")
+        }.isSuccess
     }
 
     private data class PlayingSession(
-        val taskId: Int, 
+        val task: ScheduledTask,
         val holoJavaUuid: UUID,
         val holoBedrockUuid: UUID,
         var startTime: Long,
@@ -54,53 +59,65 @@ class JukeboxListener(private val plugin: PeyajCustomDisc) : Listener {
         val author: String,
         val discId: String,
         var lastDancePulseAt: Long = 0L,
-        val notifiedParrots: MutableSet<UUID> = mutableSetOf()
+        val notifiedParrots: MutableSet<UUID> = ConcurrentHashMap.newKeySet()
     )
-    private val activeJukeboxes = mutableMapOf<Location, PlayingSession>()
-    private val loopingJukeboxes = mutableSetOf<Location>()
-    private val interactCooldown = mutableMapOf<UUID, Long>()
-    private val monitoredJukeboxes = mutableSetOf<Location>()
-    private val hopperCooldownUntil = mutableMapOf<Location, Long>()
-    private var hopperTaskId: Int = -1
+    private val activeJukeboxes = ConcurrentHashMap<Location, PlayingSession>()
+    private val loopingJukeboxes = ConcurrentHashMap.newKeySet<Location>()
+    private val interactCooldown = ConcurrentHashMap<UUID, Long>()
+    private val monitoredJukeboxes = ConcurrentHashMap.newKeySet<Location>()
+    private val hopperCooldownUntil = ConcurrentHashMap<Location, Long>()
+    private var hopperTask: ScheduledTask? = null
 
     init {
-        Bukkit.getWorlds().forEach { world ->
-            world.loadedChunks.forEach { chunk ->
-                try {
-                    chunk.getTileEntities(false).forEach { state ->
-                        if (state.type == Material.JUKEBOX) {
-                            monitoredJukeboxes.add(state.location)
+        if (!IS_FOLIA) {
+            Bukkit.getWorlds().forEach { world ->
+                world.loadedChunks.forEach { chunk ->
+                    try {
+                        chunk.getTileEntities(false).forEach { state ->
+                            if (state.type == Material.JUKEBOX) {
+                                monitoredJukeboxes.add(state.location)
+                            }
                         }
-                    }
-                } catch (_: Exception) {}
+                    } catch (_: Exception) {}
+                }
             }
         }
-        hopperTaskId = plugin.server.scheduler.runTaskTimer(plugin, Runnable {
+        hopperTask = plugin.server.globalRegionScheduler.runAtFixedRate(plugin, {
             pollHopperJukeboxes()
-        }, 8L, 8L).taskId
+        }, 8L, 8L)
     }
 
     fun disable() {
-        if (hopperTaskId != -1) {
-            Bukkit.getScheduler().cancelTask(hopperTaskId)
-            hopperTaskId = -1
+        hopperTask?.cancel()
+        hopperTask = null
+        activeJukeboxes.keys.toList().forEach { loc ->
+            val session = activeJukeboxes.remove(loc) ?: return@forEach
+            session.task.cancel()
+            if (!IS_FOLIA) {
+                val world = loc.world
+                try { world?.getEntity(session.holoJavaUuid)?.remove() } catch (_: Exception) {}
+                try { world?.getEntity(session.holoBedrockUuid)?.remove() } catch (_: Exception) {}
+            }
         }
-        activeJukeboxes.keys.toList().forEach { stopVisuals(it) }
         monitoredJukeboxes.clear()
         hopperCooldownUntil.clear()
     }
 
     @EventHandler
     fun onJoin(event: PlayerJoinEvent) {
-        val bedrock = com.peyaj.jukeboxweb.geyser.GeyserHandler.isBedrockPlayer(event.player)
-        activeJukeboxes.values.forEach { session ->
-            val javaHolo = Bukkit.getEntity(session.holoJavaUuid)
-            val bedrockHolo = Bukkit.getEntity(session.holoBedrockUuid)
-            
-            if (bedrock) {
-                javaHolo?.let { event.player.hideEntity(plugin, it) }
-            } else {
-                bedrockHolo?.let { event.player.hideEntity(plugin, it) }
+        val player = event.player
+        val bedrock = com.peyaj.jukeboxweb.geyser.GeyserHandler.isBedrockPlayer(player)
+        activeJukeboxes.forEach { (loc, session) ->
+            val world = loc.world ?: return@forEach
+            plugin.server.regionScheduler.execute(plugin, loc) {
+                val holoToHide = if (bedrock) world.getEntity(session.holoJavaUuid) else world.getEntity(session.holoBedrockUuid)
+                if (holoToHide != null && holoToHide.isValid) {
+                    player.scheduler.run(plugin, {
+                        if (player.isOnline && holoToHide.isValid) {
+                            player.hideEntity(plugin, holoToHide)
+                        }
+                    }, null)
+                }
             }
         }
     }
@@ -201,11 +218,12 @@ class JukeboxListener(private val plugin: PeyajCustomDisc) : Listener {
             // Since we cancelled the event to pop out the custom disc, we MUST forcefully stop the vanilla disc sound client-side.
             if (itemInHand.type.isRecord) {
                 val material = itemInHand.type
-                plugin.server.scheduler.runTaskLater(plugin, Runnable {
-                    stopVanillaDiscSounds(block.world, block.location, material)
+                val blockLoc = block.location
+                plugin.server.regionScheduler.runDelayed(plugin, blockLoc, {
+                    stopVanillaDiscSounds(block.world, blockLoc, material)
                 }, 2L)
-                plugin.server.scheduler.runTaskLater(plugin, Runnable {
-                    stopVanillaDiscSounds(block.world, block.location, material)
+                plugin.server.regionScheduler.runDelayed(plugin, blockLoc, {
+                    stopVanillaDiscSounds(block.world, blockLoc, material)
                 }, 5L)
             }
 
@@ -265,22 +283,18 @@ class JukeboxListener(private val plugin: PeyajCustomDisc) : Listener {
         // 3. Stop ANY vanilla record sound by explicitly stopping the item's sound string
         // Geyser requires the explicit string to send a Bedrock StopSound packet!
         // We send it multiple times over a few ticks to account for Geyser interact latency
-        plugin.server.scheduler.runTaskLater(plugin, Runnable {
-            try { (block.state as? Jukebox)?.stopPlaying() } catch (ignored: Exception) {}
-            stopVanillaDiscSounds(block.world, block.location, item.type)
-        }, 1L)
-        plugin.server.scheduler.runTaskLater(plugin, Runnable {
-            try { (block.state as? Jukebox)?.stopPlaying() } catch (ignored: Exception) {}
-            stopVanillaDiscSounds(block.world, block.location, item.type)
-        }, 2L)
-        plugin.server.scheduler.runTaskLater(plugin, Runnable {
-            try { (block.state as? Jukebox)?.stopPlaying() } catch (ignored: Exception) {}
-            stopVanillaDiscSounds(block.world, block.location, item.type)
-        }, 4L)
+        val blockLoc = block.location
+        val itemType = item.type
+        for (delay in longArrayOf(1L, 2L, 4L)) {
+            plugin.server.regionScheduler.runDelayed(plugin, blockLoc, {
+                try { (blockLoc.block.state as? Jukebox)?.stopPlaying() } catch (ignored: Exception) {}
+                stopVanillaDiscSounds(block.world, blockLoc, itemType)
+            }, delay)
+        }
 
         // 4. Play custom disc music 5 ticks later so the stop packets are fully processed first
-        plugin.server.scheduler.runTaskLater(plugin, Runnable {
-            playCustomDiscSound(block.world, block.location, discId)
+        plugin.server.regionScheduler.runDelayed(plugin, blockLoc, {
+            playCustomDiscSound(block.world, blockLoc, discId)
         }, 5L)
 
         // 5. Action bar + holograms
@@ -414,30 +428,31 @@ class JukeboxListener(private val plugin: PeyajCustomDisc) : Listener {
         val holoBedrock = world.spawnEntity(bedrockLoc, EntityType.TEXT_DISPLAY) as TextDisplay
         configureHologram(holoBedrock, discName, author, loopingJukeboxes.contains(location))
         
-        // Setup Visibility
+        // Setup Visibility (entity-thread safe on Folia & Paper)
         Bukkit.getOnlinePlayers().forEach { p ->
             if (p.world == world) {
-                 if (com.peyaj.jukeboxweb.geyser.GeyserHandler.isBedrockPlayer(p)) {
-                     p.hideEntity(plugin, holoJava)
-                 } else {
-                     p.hideEntity(plugin, holoBedrock)
-                 }
+                val holoToHide = if (com.peyaj.jukeboxweb.geyser.GeyserHandler.isBedrockPlayer(p)) holoJava else holoBedrock
+                p.scheduler.run(plugin, {
+                    if (p.isOnline && holoToHide.isValid) {
+                        p.hideEntity(plugin, holoToHide)
+                    }
+                }, null)
             }
         }
 
-        val task = plugin.server.scheduler.runTaskTimer(plugin, Runnable {
+        val task = plugin.server.regionScheduler.runAtFixedRate(plugin, location, {
             // Kill only if block changed or explicit stop
             if (location.isChunkLoaded && location.block.type != Material.JUKEBOX) {
                 val session = activeJukeboxes[location]
                 if (session != null) {
                     stopMusicAtLocationWithSound(location, session.discId)
                 }
-                return@Runnable
+                return@runAtFixedRate
             }
             
             // If chunk unloaded, just keep tracking time virtually, don't spawn particles
             if (!location.isChunkLoaded) {
-                 return@Runnable
+                 return@runAtFixedRate
             }
                       // Check/Respawn Visuals (in case they died on unload)
             val session = activeJukeboxes[location]
@@ -447,7 +462,7 @@ class JukeboxListener(private val plugin: PeyajCustomDisc) : Listener {
                 if (javaEntity == null || !javaEntity.isValid || bedrockEntity == null || !bedrockEntity.isValid) {
                      // Respawn logic
                      startVisuals(location, session.name, session.author, session.durationSeconds, session.discId)
-                     return@Runnable // Restarted visuals, exit this tick
+                     return@runAtFixedRate // Restarted visuals, exit this tick
                 }
             
                 val duration = if (session.durationSeconds > 0) session.durationSeconds else 180
@@ -489,7 +504,7 @@ class JukeboxListener(private val plugin: PeyajCustomDisc) : Listener {
                         hopperCooldownUntil[location] = System.currentTimeMillis() + HOPPER_COOLDOWN_MS
                         loopingJukeboxes.remove(location)
                         stopMusicAtLocationWithSound(location, discId)
-                        return@Runnable
+                        return@runAtFixedRate
                     }
                 }
 
@@ -511,10 +526,10 @@ class JukeboxListener(private val plugin: PeyajCustomDisc) : Listener {
                 }
             }
             
-        }, 0L, 10L)
+        }, 1L, 10L)
 
         val newSession = PlayingSession(
-            task.taskId,
+            task,
             holoJava.uniqueId,
             holoBedrock.uniqueId,
             System.currentTimeMillis(),
@@ -579,8 +594,8 @@ class JukeboxListener(private val plugin: PeyajCustomDisc) : Listener {
             }
             // Retry stopping the dummy vanilla disc across early ticks because client OGG stream loading is async
             for (delayTicks in longArrayOf(1L, 2L, 4L, 8L, 15L)) {
-                Bukkit.getScheduler().runTaskLater(plugin, Runnable {
-                    javaPlayers.forEach { p ->
+                javaPlayers.forEach { p ->
+                    p.scheduler.runDelayed(plugin, {
                         if (p.isOnline) {
                             p.stopSound("minecraft:music_disc.13", SoundCategory.RECORDS)
                             p.stopSound("music_disc.13", SoundCategory.RECORDS)
@@ -588,8 +603,8 @@ class JukeboxListener(private val plugin: PeyajCustomDisc) : Listener {
                                 p.sendActionBar(msg)
                             }
                         }
-                    }
-                }, delayTicks)
+                    }, null, delayTicks)
+                }
             }
         }
     }
@@ -658,11 +673,18 @@ class JukeboxListener(private val plugin: PeyajCustomDisc) : Listener {
 
     private fun stopVisuals(location: Location) {
         val session = activeJukeboxes.remove(location) ?: return
-        plugin.server.scheduler.cancelTask(session.taskId)
-        
-        val world = location.world
-        world?.getEntity(session.holoJavaUuid)?.remove()
-        world?.getEntity(session.holoBedrockUuid)?.remove()
+        session.task.cancel()
+
+        val world = location.world ?: return
+        if (plugin.isEnabled) {
+            plugin.server.regionScheduler.execute(plugin, location) {
+                world.getEntity(session.holoJavaUuid)?.remove()
+                world.getEntity(session.holoBedrockUuid)?.remove()
+            }
+        } else if (!IS_FOLIA) {
+            world.getEntity(session.holoJavaUuid)?.remove()
+            world.getEntity(session.holoBedrockUuid)?.remove()
+        }
     }
 
     private fun getJukeboxVolume(): Float = plugin.config.getDouble("jukebox.volume", 1.0).toFloat()
@@ -862,55 +884,59 @@ class JukeboxListener(private val plugin: PeyajCustomDisc) : Listener {
     private fun pollHopperJukeboxes() {
         if (monitoredJukeboxes.isEmpty()) return
         val now = System.currentTimeMillis()
-        val stale = mutableListOf<Location>()
 
         for (loc in monitoredJukeboxes.toList()) {
             if (activeJukeboxes.containsKey(loc)) continue
             if (now < (hopperCooldownUntil[loc] ?: 0L)) continue
-            if (!loc.isChunkLoaded) continue
-
-            val block = loc.block
-            if (block.type != Material.JUKEBOX) {
-                stale.add(loc)
+            if (loc.world == null) {
+                monitoredJukeboxes.remove(loc)
                 continue
             }
 
-            val jukebox = block.state as? Jukebox ?: continue
-            if (!isJukeboxEmpty(jukebox)) continue
+            plugin.server.regionScheduler.execute(plugin, loc) {
+                if (activeJukeboxes.containsKey(loc)) return@execute
+                if (System.currentTimeMillis() < (hopperCooldownUntil[loc] ?: 0L)) return@execute
+                if (!loc.isChunkLoaded) return@execute
 
-            for (face in FEED_FACES) {
-                val neighbor = block.getRelative(face)
-                if (neighbor.type != Material.HOPPER) continue
-                val hopperData = neighbor.blockData as? HopperBlockData ?: continue
-                if (!hopperData.isEnabled || hopperData.facing != face.oppositeFace) continue
-
-                val hopper = neighbor.state as? Hopper ?: continue
-                val inv = hopper.inventory
-                var fed = false
-                for (slot in 0 until inv.size) {
-                    val stack = inv.getItem(slot) ?: continue
-                    if (!plugin.discManager.isCustomDisc(stack)) continue
-                    val discId = plugin.discManager.getDiscIdFromItem(stack) ?: continue
-                    if (plugin.discManager.getDisc(discId) == null) continue
-
-                    val placedItem = stack.clone().apply { amount = 1 }
-                    if (stack.amount > 1) {
-                        stack.amount -= 1
-                        inv.setItem(slot, stack)
-                    } else {
-                        inv.setItem(slot, null)
-                    }
-
-                    insertAndPlayCustomDiscFromAutomation(block, jukebox, placedItem, discId)
-                    fed = true
-                    break
+                val block = loc.block
+                if (block.type != Material.JUKEBOX) {
+                    monitoredJukeboxes.remove(loc)
+                    return@execute
                 }
-                if (fed) break
-            }
-        }
 
-        if (stale.isNotEmpty()) {
-            monitoredJukeboxes.removeAll(stale.toSet())
+                val jukebox = block.state as? Jukebox ?: return@execute
+                if (!isJukeboxEmpty(jukebox)) return@execute
+
+                for (face in FEED_FACES) {
+                    val neighbor = block.getRelative(face)
+                    if (neighbor.type != Material.HOPPER) continue
+                    val hopperData = neighbor.blockData as? HopperBlockData ?: continue
+                    if (!hopperData.isEnabled || hopperData.facing != face.oppositeFace) continue
+
+                    val hopper = neighbor.state as? Hopper ?: continue
+                    val inv = hopper.inventory
+                    var fed = false
+                    for (slot in 0 until inv.size) {
+                        val stack = inv.getItem(slot) ?: continue
+                        if (!plugin.discManager.isCustomDisc(stack)) continue
+                        val discId = plugin.discManager.getDiscIdFromItem(stack) ?: continue
+                        if (plugin.discManager.getDisc(discId) == null) continue
+
+                        val placedItem = stack.clone().apply { amount = 1 }
+                        if (stack.amount > 1) {
+                            stack.amount -= 1
+                            inv.setItem(slot, stack)
+                        } else {
+                            inv.setItem(slot, null)
+                        }
+
+                        insertAndPlayCustomDiscFromAutomation(block, jukebox, placedItem, discId)
+                        fed = true
+                        break
+                    }
+                    if (fed) break
+                }
+            }
         }
     }
 

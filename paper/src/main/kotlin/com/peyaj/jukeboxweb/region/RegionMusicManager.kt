@@ -4,6 +4,7 @@ import com.peyaj.jukeboxweb.PeyajCustomDisc
 import com.sk89q.worldedit.bukkit.BukkitAdapter
 import com.sk89q.worldguard.WorldGuard
 import com.sk89q.worldguard.protection.regions.ProtectedRegion
+import io.papermc.paper.threadedregions.scheduler.ScheduledTask
 import net.kyori.adventure.key.Key
 import net.kyori.adventure.sound.Sound
 import net.kyori.adventure.sound.SoundStop
@@ -57,8 +58,8 @@ class RegionMusicManager(private val plugin: PeyajCustomDisc) : Listener {
     // Cache region -> RegionMusic mappings
     private var regionMusicMap: Map<String, RegionMusic> = emptyMap()
     
-    // Looping task ID
-    private var loopTaskId: Int = -1
+    // Looping task
+    private var loopTask: ScheduledTask? = null
     
     // Tracks last region check timestamp per player to throttle spatial queries
     private val lastCheckTime = ConcurrentHashMap<UUID, Long>()
@@ -116,12 +117,10 @@ class RegionMusicManager(private val plugin: PeyajCustomDisc) : Listener {
             plugin.logger.info("Loaded ${regionMusicMap.size} region-music mappings.")
 
             if (needsPackRebuild) {
-                plugin.server.scheduler.runTaskAsynchronously(plugin, Runnable {
+                plugin.server.asyncScheduler.runNow(plugin) {
                     plugin.packGenerator.buildResourcePack(plugin.discManager.getAllDiscs())
-                    plugin.server.scheduler.runTask(plugin, Runnable {
-                        com.peyaj.jukeboxweb.pack.PackUpdater.updateAllPlayers(plugin)
-                    })
-                })
+                    com.peyaj.jukeboxweb.pack.PackUpdater.updateAllPlayers(plugin)
+                }
             }
         } else {
             regionMusicMap = emptyMap()
@@ -133,31 +132,33 @@ class RegionMusicManager(private val plugin: PeyajCustomDisc) : Listener {
             val newEntry = regionMusicMap[region]
             val oldDiscId = playerCurrentDisc[uuid] ?: previousMap[region]?.discId
             if (newEntry == null) {
-                // Region was removed! Stop music immediately
-                if (oldDiscId != null) {
-                    stopMusicForPlayer(player, oldDiscId)
-                }
+                player.scheduler.run(plugin, {
+                    if (oldDiscId != null && player.isOnline) {
+                        stopMusicForPlayer(player, oldDiscId)
+                    }
+                }, null)
                 playerCurrentDisc.remove(uuid)
                 playerCurrentRegion.remove(uuid)
                 playerMusicStartTime.remove(uuid)
                 playerPlaylistIndex.remove(uuid)
                 playerShuffleHistory.remove(uuid)
             } else if (oldDiscId != null && !newEntry.discs.contains(oldDiscId)) {
-                // Currently playing disc is no longer in this region's tracks! Stop old music and start new playlist
-                stopMusicForPlayer(player, oldDiscId)
-                playMusicForPlayer(player, newEntry, isNewRegion = true, showActionBar = true)
+                player.scheduler.run(plugin, {
+                    if (player.isOnline) {
+                        stopMusicForPlayer(player, oldDiscId)
+                        playMusicForPlayer(player, newEntry, isNewRegion = true, showActionBar = true)
+                    }
+                }, null)
             }
         }
-        
+
         // Cancel existing loop task and start new one
-        if (loopTaskId != -1) {
-            plugin.server.scheduler.cancelTask(loopTaskId)
-        }
-        
+        loopTask?.cancel()
+
         // Start looping checker (every 20 ticks = 1 second)
-        loopTaskId = plugin.server.scheduler.runTaskTimer(plugin, Runnable {
+        loopTask = plugin.server.globalRegionScheduler.runAtFixedRate(plugin, {
             checkMusicLooping()
-        }, 20L, 20L).taskId
+        }, 20L, 20L)
     }
 
     fun removeRegion(region: String) {
@@ -190,7 +191,9 @@ class RegionMusicManager(private val plugin: PeyajCustomDisc) : Listener {
                 val player = plugin.server.getPlayer(uuid)
                 val discIdToStop = playerCurrentDisc.remove(uuid) ?: configuredDiscs.firstOrNull()
                 if (player != null && discIdToStop != null) {
-                    stopMusicForPlayer(player, discIdToStop)
+                    player.scheduler.run(plugin, {
+                        if (player.isOnline) stopMusicForPlayer(player, discIdToStop)
+                    }, null)
                 }
                 playerCurrentRegion.remove(uuid)
                 playerMusicStartTime.remove(uuid)
@@ -205,33 +208,36 @@ class RegionMusicManager(private val plugin: PeyajCustomDisc) : Listener {
                 val regionContainer = WorldGuard.getInstance().platform.regionContainer
                 val query = regionContainer.createQuery()
                 for (player in plugin.server.onlinePlayers) {
-                    val loc = BukkitAdapter.adapt(player.location)
-                    val regions = query.getApplicableRegions(loc)
-                    if (regions.regions.any { it.id.equals(regionLower, ignoreCase = true) }) {
-                        val discIdToStop = playerCurrentDisc.remove(player.uniqueId) ?: configuredDiscs.firstOrNull()
-                        if (discIdToStop != null) {
-                            stopMusicForPlayer(player, discIdToStop)
-                        }
-                        playerCurrentRegion.remove(player.uniqueId)
-                        playerMusicStartTime.remove(player.uniqueId)
-                        playerPlaylistIndex.remove(player.uniqueId)
-                        playerShuffleHistory.remove(player.uniqueId)
-                    }
+                    player.scheduler.run(plugin, {
+                        if (!player.isOnline) return@run
+                        try {
+                            val loc = BukkitAdapter.adapt(player.location)
+                            val regions = query.getApplicableRegions(loc)
+                            if (regions.regions.any { it.id.equals(regionLower, ignoreCase = true) }) {
+                                val discIdToStop = playerCurrentDisc.remove(player.uniqueId) ?: configuredDiscs.firstOrNull()
+                                if (discIdToStop != null) {
+                                    stopMusicForPlayer(player, discIdToStop)
+                                }
+                                playerCurrentRegion.remove(player.uniqueId)
+                                playerMusicStartTime.remove(player.uniqueId)
+                                playerPlaylistIndex.remove(player.uniqueId)
+                                playerShuffleHistory.remove(player.uniqueId)
+                            }
+                        } catch (_: Exception) {}
+                    }, null)
                 }
             } catch (ignored: Exception) {}
         }
     }
 
     fun disable() {
-        if (loopTaskId != -1) {
-            plugin.server.scheduler.cancelTask(loopTaskId)
-            loopTaskId = -1
-        }
+        loopTask?.cancel()
+        loopTask = null
         playerCurrentRegion.forEach { (uuid, region) ->
             val player = plugin.server.getPlayer(uuid)
             val discId = playerCurrentDisc.remove(uuid) ?: regionMusicMap[region]?.discId
             if (player != null && discId != null) {
-                stopMusicForPlayer(player, discId)
+                try { stopMusicForPlayer(player, discId) } catch (_: Exception) {}
             }
         }
         playerCurrentRegion.clear()
@@ -297,14 +303,15 @@ class RegionMusicManager(private val plugin: PeyajCustomDisc) : Listener {
             val elapsed = (now - startTime) / 1000
             
             if (elapsed >= duration) {
-                if (entry.discs.size <= 1) {
-                    // Single track with loop=true: replay same disc without action bar
-                    playDiscForPlayer(player, entry.discId, entry.stereo, showActionBar = false)
-                } else {
-                    // Playlist mode: stop previous track and advance to next track with action bar
-                    stopMusicForPlayer(player, currentDiscId)
-                    playMusicForPlayer(player, entry, isNewRegion = false, showActionBar = true)
-                }
+                player.scheduler.run(plugin, {
+                    if (!player.isOnline) return@run
+                    if (entry.discs.size <= 1) {
+                        playDiscForPlayer(player, entry.discId, entry.stereo, showActionBar = false)
+                    } else {
+                        stopMusicForPlayer(player, currentDiscId)
+                        playMusicForPlayer(player, entry, isNewRegion = false, showActionBar = true)
+                    }
+                }, null)
             }
         }
     }
@@ -323,13 +330,13 @@ class RegionMusicManager(private val plugin: PeyajCustomDisc) : Listener {
         val last = lastCheckTime[event.player.uniqueId] ?: 0L
         if (now - last < 500L) {
             if (pendingChecks.add(event.player.uniqueId)) {
-                plugin.server.scheduler.runTaskLater(plugin, Runnable {
+                event.player.scheduler.runDelayed(plugin, {
                     pendingChecks.remove(event.player.uniqueId)
                     if (event.player.isOnline) {
                         lastCheckTime[event.player.uniqueId] = System.currentTimeMillis()
                         checkPlayerRegion(event.player)
                     }
-                }, 10L)
+                }, null, 10L)
             }
             return
         }
@@ -341,20 +348,22 @@ class RegionMusicManager(private val plugin: PeyajCustomDisc) : Listener {
     @EventHandler
     fun onPlayerTeleport(event: PlayerTeleportEvent) {
         // Check after teleport completes
-        plugin.server.scheduler.runTaskLater(plugin, Runnable {
-            lastCheckTime[event.player.uniqueId] = System.currentTimeMillis()
-            checkPlayerRegion(event.player)
-        }, 2L)
+        event.player.scheduler.runDelayed(plugin, {
+            if (event.player.isOnline) {
+                lastCheckTime[event.player.uniqueId] = System.currentTimeMillis()
+                checkPlayerRegion(event.player)
+            }
+        }, null, 2L)
     }
     
     @EventHandler
     fun onPlayerJoin(event: PlayerJoinEvent) {
         // Check after 20 ticks (1s) to allow world loading and initial region detection
-        plugin.server.scheduler.runTaskLater(plugin, Runnable {
+        event.player.scheduler.runDelayed(plugin, {
             if (event.player.isOnline) {
                 checkPlayerRegion(event.player)
             }
-        }, 20L)
+        }, null, 20L)
     }
 
     @EventHandler
@@ -362,7 +371,7 @@ class RegionMusicManager(private val plugin: PeyajCustomDisc) : Listener {
         if (event.status == PlayerResourcePackStatusEvent.Status.SUCCESSFULLY_LOADED) {
             // Client has finished downloading and applying the resource pack
             // Delay 5 ticks to ensure client audio engine has registered sounds.json
-            plugin.server.scheduler.runTaskLater(plugin, Runnable {
+            event.player.scheduler.runDelayed(plugin, {
                 if (event.player.isOnline) {
                     // Reset current region tracking to force music playback now that pack sounds are active
                     playerCurrentRegion.remove(event.player.uniqueId)
@@ -371,7 +380,7 @@ class RegionMusicManager(private val plugin: PeyajCustomDisc) : Listener {
                     playerShuffleHistory.remove(event.player.uniqueId)
                     checkPlayerRegion(event.player)
                 }
-            }, 5L)
+            }, null, 5L)
         }
     }
 

@@ -38,17 +38,17 @@
     </td>
     <td width="50%" valign="top">
       <strong>Multi-Loader Support</strong><br />
-      Native builds for Paper / Purpur (<code>1.21–26.4.1</code>), Fabric (<code>1.21.1</code> &amp; <code>26.4.1</code>), and NeoForge (<code>1.21.1</code> &amp; <code>26.4.1</code>).
+      Native builds for Paper / Purpur / Folia (<code>1.21–26.4.1</code>), Fabric (<code>1.21.1</code> &amp; <code>26.4.1</code>), and NeoForge (<code>1.21.1</code> &amp; <code>26.4.1</code>).
     </td>
   </tr>
 </table>
 
 <details>
-<summary><strong>Quick Setup (Paper / Purpur, Fabric &amp; NeoForge)</strong></summary>
+<summary><strong>Quick Setup (Paper / Folia, Fabric &amp; NeoForge)</strong></summary>
 
 <br />
 
-**Paper / Purpur**
+**Paper / Purpur / Folia**
 1. Place the Paper JAR in your `plugins/` folder and start the server once.
 2. Open `plugins/peyajCustomDisc/config.yml` and set `web-port` to an open port **separate from `25565`** (e.g. `8080`) and `public-url` to your server's public IP or domain with that port (e.g. `http://your-server-ip:8080`) **before adding discs**.
 3. Restart and run `/disc web` in-game to open the Disc Creator and upload your first track.
