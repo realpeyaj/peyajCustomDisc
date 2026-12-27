@@ -4,9 +4,9 @@ plugins {
 }
 
 dependencies {
-    minecraft("com.mojang:minecraft:26.4")
+    minecraft("com.mojang:minecraft:26.4.1")
     implementation("net.fabricmc:fabric-loader:0.20.1")
-    implementation("net.fabricmc.fabric-api:fabric-api:0.169.3+26.4")
+    implementation("net.fabricmc.fabric-api:fabric-api:0.170.1+26.4.1")
     implementation("net.fabricmc:fabric-language-kotlin:1.14.2+kotlin.2.4.21")
 
     implementation(project(":core"))

@@ -3,6 +3,7 @@ package com.peyaj.jukeboxweb.neoforge.config
 import com.fasterxml.jackson.databind.DeserializationFeature
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.fasterxml.jackson.module.kotlin.readValue
+import org.slf4j.LoggerFactory
 import java.io.File
 
 data class NeoForgeConfig(
@@ -18,6 +19,7 @@ data class NeoForgeConfig(
     var required: Boolean = false
 ) {
     companion object {
+        private val logger = LoggerFactory.getLogger("peyajcustomdisc")
         private val mapper = jacksonObjectMapper().apply {
             configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
         }
@@ -34,6 +36,7 @@ data class NeoForgeConfig(
                 save(configFile, loaded)
                 loaded
             } catch (e: Exception) {
+                logger.error("Failed to parse ${configFile.absolutePath}: ${e.message}. Falling back to defaults without overwriting the file.")
                 NeoForgeConfig()
             }
         }
@@ -43,7 +46,7 @@ data class NeoForgeConfig(
                 configFile.parentFile?.mkdirs()
                 mapper.writerWithDefaultPrettyPrinter().writeValue(configFile, config)
             } catch (e: Exception) {
-                e.printStackTrace()
+                logger.error("Failed to save ${configFile.absolutePath}: ${e.message}")
             }
         }
     }

@@ -30,6 +30,10 @@ object NeoForgeJukeboxCommand {
         NeoForge.EVENT_BUS.addListener(RegisterCommandsEvent::class.java) { event ->
             val discNode = literal("disc")
                 .requires { source -> source.permissions().hasPermission(Permission.HasCommandLevel(PermissionLevel.byId(2))) }
+                .executes { ctx ->
+                    sendHelp(ctx.source)
+                    1
+                }
 
             // /disc web
             discNode.then(
@@ -41,17 +45,23 @@ object NeoForgeJukeboxCommand {
                     }
 
                     val token = AuthManager.createLoginToken(player.uuid)
-                    val urlBase = PeyajCustomDiscNeoForge.config.publicUrl.trimEnd('/')
+                    val urlBase = PeyajCustomDiscNeoForge.config.publicUrl.trim().trimEnd('/')
                     val webUrl = "$urlBase/login?token=$token"
+                    val uri = try {
+                        URI.create(webUrl)
+                    } catch (_: IllegalArgumentException) {
+                        source.sendFailure(Component.literal("Invalid publicUrl in config.json: '$urlBase'").withStyle(ChatFormatting.RED))
+                        return@executes 0
+                    }
 
                     source.sendSystemMessage(Component.literal("Disc Creator Web Interface").withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD))
                     source.sendSystemMessage(Component.literal("Click the link below to log in securely:").withStyle(ChatFormatting.GRAY))
 
-                    val link = Component.literal("▶ Click here to open Disc Creator")
+                    val link = Component.literal("> Click here to open Disc Creator")
                         .withStyle { style: Style ->
                             style.withColor(ChatFormatting.AQUA)
                                 .withUnderlined(true)
-                                .withClickEvent(ClickEvent.OpenUrl(URI.create(webUrl)))
+                                .withClickEvent(ClickEvent.OpenUrl(uri))
                                 .withHoverEvent(HoverEvent.ShowText(Component.literal("Open $webUrl in your web browser")))
                         }
                     source.sendSystemMessage(link)
@@ -65,7 +75,7 @@ object NeoForgeJukeboxCommand {
                 literal("reload").executes { ctx ->
                     val source = ctx.source
                     PeyajCustomDiscNeoForge.reload()
-                    source.sendSystemMessage(Component.literal("✔ peyajCustomDisc configuration and WebServer reloaded!").withStyle(ChatFormatting.GREEN))
+                    source.sendSystemMessage(Component.literal("peyajCustomDisc configuration, discs, and WebServer reloaded.").withStyle(ChatFormatting.GREEN))
                     1
                 }
             )
@@ -76,7 +86,7 @@ object NeoForgeJukeboxCommand {
                     val source = ctx.source
                     val discs = PeyajCustomDiscNeoForge.discManager.getAllDiscs()
                     if (discs.isEmpty()) {
-                        source.sendSystemMessage(Component.literal("No custom discs registered yet. Use /disc web to create one!").withStyle(ChatFormatting.YELLOW))
+                        source.sendSystemMessage(Component.literal("No custom discs registered yet. Use /disc web to create one.").withStyle(ChatFormatting.YELLOW))
                         return@executes 1
                     }
 
@@ -86,7 +96,7 @@ object NeoForgeJukeboxCommand {
                         val secs = disc.durationSeconds % 60
                         val durStr = String.format("%d:%02d", mins, secs)
                         source.sendSystemMessage(
-                            Component.literal("• ").withStyle(ChatFormatting.GRAY)
+                            Component.literal("- ").withStyle(ChatFormatting.GRAY)
                                 .append(Component.literal(disc.id).withStyle(ChatFormatting.AQUA))
                                 .append(Component.literal(" - \"${disc.name}\" by ${disc.author} [$durStr]").withStyle(ChatFormatting.YELLOW))
                         )
@@ -118,9 +128,10 @@ object NeoForgeJukeboxCommand {
                                     return@executes 0
                                 }
                                 val soundId = Identifier.fromNamespaceAndPath("peyajcustomdisc", "disc.${disc.cleanId}")
-                                val soundEvent = SoundEvent.createVariableRangeEvent(soundId)
+                                val range = PeyajCustomDiscNeoForge.config.jukeboxRange.toFloat().coerceAtLeast(16.0f)
+                                val soundEvent = SoundEvent.createFixedRangeEvent(soundId, range)
                                 player.level().playSound(null, player.x, player.y, player.z, soundEvent, SoundSource.RECORDS, 1.0f, 1.0f)
-                                val msg = Component.literal("♫ Now Playing: ").withStyle(ChatFormatting.GOLD)
+                                val msg = Component.literal("Now Playing: ").withStyle(ChatFormatting.GOLD)
                                     .append(Component.literal(disc.name).withStyle(ChatFormatting.AQUA))
                                     .append(Component.literal(" by ").withStyle(ChatFormatting.GRAY))
                                     .append(Component.literal(disc.author).withStyle(ChatFormatting.YELLOW))
@@ -143,6 +154,41 @@ object NeoForgeJukeboxCommand {
                     player.sendSystemMessage(Component.literal("Stopped Music").withStyle(ChatFormatting.RED), true)
                     1
                 }
+            )
+
+            // /disc delete <discId>
+            discNode.then(
+                literal("delete")
+                    .then(
+                        argument("discId", StringArgumentType.word())
+                            .suggests { _, builder ->
+                                PeyajCustomDiscNeoForge.discManager.getAllDiscs().forEach { disc ->
+                                    builder.suggest(disc.id)
+                                }
+                                builder.buildFuture()
+                            }
+                            .executes { ctx ->
+                                val source = ctx.source
+                                val discId = StringArgumentType.getString(ctx, "discId")
+                                val deleted = PeyajCustomDiscNeoForge.discManager.deleteDisc(discId)
+                                if (!deleted) {
+                                    source.sendFailure(Component.literal("Disc '$discId' not found.").withStyle(ChatFormatting.RED))
+                                    return@executes 0
+                                }
+                                source.sendSystemMessage(Component.literal("Deleted disc '$discId'. Rebuilding resource pack...").withStyle(ChatFormatting.GREEN))
+                                PeyajCustomDiscNeoForge.platform.runAsync {
+                                    try {
+                                        PeyajCustomDiscNeoForge.packGenerator.buildResourcePack(PeyajCustomDiscNeoForge.discManager.getAllDiscs())
+                                        PeyajCustomDiscNeoForge.platform.runSync {
+                                            PeyajCustomDiscNeoForge.platform.onPackUpdated()
+                                        }
+                                    } catch (e: Exception) {
+                                        PeyajCustomDiscNeoForge.logger.warn("Failed rebuilding resource pack after deleting '$discId': ${e.message}")
+                                    }
+                                }
+                                1
+                            }
+                    )
             )
 
             // /disc give <target> <discId>
@@ -169,6 +215,17 @@ object NeoForgeJukeboxCommand {
         }
     }
 
+    private fun sendHelp(source: CommandSourceStack) {
+        source.sendSystemMessage(Component.literal("peyajCustomDisc Commands").withStyle(ChatFormatting.AQUA, ChatFormatting.BOLD))
+        source.sendSystemMessage(Component.literal("/disc web - Generate a one-time Web Studio login link").withStyle(ChatFormatting.YELLOW))
+        source.sendSystemMessage(Component.literal("/disc give <player> <id> - Give a custom disc").withStyle(ChatFormatting.YELLOW))
+        source.sendSystemMessage(Component.literal("/disc list - List all registered discs").withStyle(ChatFormatting.YELLOW))
+        source.sendSystemMessage(Component.literal("/disc play <id> - Play a custom disc directly").withStyle(ChatFormatting.YELLOW))
+        source.sendSystemMessage(Component.literal("/disc stop - Stop custom disc music").withStyle(ChatFormatting.YELLOW))
+        source.sendSystemMessage(Component.literal("/disc delete <id> - Delete a custom disc").withStyle(ChatFormatting.YELLOW))
+        source.sendSystemMessage(Component.literal("/disc reload - Reload config, discs, and WebServer").withStyle(ChatFormatting.YELLOW))
+    }
+
     private fun executeGive(ctx: CommandContext<CommandSourceStack>): Int {
         val source = ctx.source
         val target = EntityArgument.getPlayer(ctx, "target")
@@ -176,7 +233,7 @@ object NeoForgeJukeboxCommand {
 
         val discItem = PeyajCustomDiscNeoForge.discManager.createDiscItem(discId)
         if (discItem == null) {
-            source.sendFailure(Component.literal("Error: Disc with ID '$discId' does not exist!").withStyle(ChatFormatting.RED))
+            source.sendFailure(Component.literal("Error: Disc with ID '$discId' does not exist.").withStyle(ChatFormatting.RED))
             return 0
         }
 

@@ -38,13 +38,13 @@
     </td>
     <td width="50%" valign="top">
       <strong>Multi-Loader Support</strong><br />
-      Native builds for Paper / Purpur (<code>1.21–26.4</code>) and Fabric (<code>1.21</code> &amp; <code>26.x</code>), with NeoForge coming soon.
+      Native builds for Paper / Purpur (<code>1.21–26.4.1</code>), Fabric (<code>1.21.1</code> &amp; <code>26.4.1</code>), and NeoForge (<code>1.21.1</code> &amp; <code>26.4.1</code>).
     </td>
   </tr>
 </table>
 
 <details>
-<summary><strong>Quick Setup (Paper / Purpur &amp; Fabric)</strong></summary>
+<summary><strong>Quick Setup (Paper / Purpur, Fabric &amp; NeoForge)</strong></summary>
 
 <br />
 
@@ -53,8 +53,8 @@
 2. Open `plugins/peyajCustomDisc/config.yml` and set `web-port` to an open port **separate from `25565`** (e.g. `8080`) and `public-url` to your server's public IP or domain with that port (e.g. `http://your-server-ip:8080`) **before adding discs**.
 3. Restart and run `/disc web` in-game to open the Disc Creator and upload your first track.
 
-**Fabric**
-1. Place the Fabric JAR (`1.21.x` or `26.x`) in your `mods/` folder and start the server once.
+**Fabric / NeoForge**
+1. Place the matching Fabric or NeoForge JAR (plus `fabric-language-kotlin` on Fabric or `Kotlin for Forge` on NeoForge) in your `mods/` folder and start the server once.
 2. Open `config/peyajCustomDisc/config.json` and set `webPort` (separate from `25565`) and `publicUrl` **before adding discs**.
 3. Restart and run `/disc web` in-game to upload tracks and give discs via `/disc give`.
 
@@ -84,7 +84,7 @@
 | `/disc region <loop\|stereo\|shuffle> <region> [on\|off]` | Configure region playback options (Paper) | Admin |
 | `/disc region <remove\|list>` | Remove or list WorldGuard region mappings (Paper) | Admin |
 
-*Permissions: `pjcustomdisc.admin` (all commands) and `jukeboxweb.admin` (`/disc web` & `/disc give`) on Paper; Operator Level 2 on Fabric.*
+*Permissions: `pjcustomdisc.admin` (all commands) and `jukeboxweb.admin` (`/disc web` & `/disc give`) on Paper; Operator Level 2 on Fabric and NeoForge.*
 
 </details>
 

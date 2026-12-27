@@ -50,7 +50,7 @@ class PeyajCustomDiscNeoForge(modEventBus: IEventBus) {
                     instance.start(port)
                     logger.info("Web interface running on port $port")
                 } catch (e: Exception) {
-                    logger.error("Failed to start web server: ${e.message}")
+                    logger.error("Failed to start web server on port $port: ${e.message}")
                 }
             }, "peyajCustomDisc-WebServer").apply {
                 isDaemon = true
@@ -69,13 +69,33 @@ class PeyajCustomDiscNeoForge(modEventBus: IEventBus) {
         }
 
         fun reload() {
+            val previousRange = packGenerator.jukeboxRange
             config = NeoForgeConfig.load(configFile)
+            val rangeChanged = previousRange != config.jukeboxRange
             packGenerator.jukeboxRange = config.jukeboxRange
+            discManager.loadDiscs()
 
-            if (server != null) {
+            val activeServer = server
+            if (activeServer != null) {
                 startWebServer()
             }
-            logger.info("Configuration and WebServer reloaded!")
+
+            platform.runAsync {
+                try {
+                    packGenerator.buildResourcePack(discManager.getAllDiscs(), force = rangeChanged)
+                    if (activeServer != null) {
+                        activeServer.execute {
+                            NeoForgePackUpdater.updateAllPlayers(activeServer)
+                        }
+                    } else {
+                        NeoForgePackUpdater.updateGeyserPack()
+                    }
+                } catch (e: Exception) {
+                    logger.warn("Failed to rebuild resource pack on reload: ${e.message}")
+                }
+            }
+
+            logger.info("Configuration, discs, and WebServer reloaded!")
         }
     }
 
@@ -110,18 +130,22 @@ class PeyajCustomDiscNeoForge(modEventBus: IEventBus) {
             logSevere = { logger.error(it) }
         )
 
-        FFmpegManager.ensureFFmpeg(
-            dataFolder = dataFolder,
-            logInfo = { logger.info(it) },
-            logWarning = { logger.warn(it) },
-            logSevere = { msg, err -> logger.error(msg, err) }
-        )
-
-        try {
-            packGenerator.buildResourcePack(discManager.getAllDiscs())
-            NeoForgePackUpdater.updateGeyserPack()
-        } catch (e: Exception) {
-            logger.warn("Failed to build initial resource pack: ${e.message}")
+        Thread({
+            FFmpegManager.ensureFFmpeg(
+                dataFolder = dataFolder,
+                logInfo = { logger.info(it) },
+                logWarning = { logger.warn(it) },
+                logSevere = { msg, err -> logger.error(msg, err) }
+            )
+            try {
+                packGenerator.buildResourcePack(discManager.getAllDiscs())
+                NeoForgePackUpdater.updateGeyserPack()
+            } catch (e: Exception) {
+                logger.warn("Failed to build initial resource pack: ${e.message}")
+            }
+        }, "peyajCustomDisc-Init").apply {
+            isDaemon = true
+            start()
         }
 
         NeoForgeJukeboxListener.register()
@@ -130,6 +154,7 @@ class PeyajCustomDiscNeoForge(modEventBus: IEventBus) {
 
         NeoForge.EVENT_BUS.addListener(ServerStartingEvent::class.java) { event ->
             server = event.server
+            NeoForgeGeyserHandler.init()
             startWebServer()
         }
         NeoForge.EVENT_BUS.addListener(ServerStartedEvent::class.java) { event ->

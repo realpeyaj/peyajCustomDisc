@@ -15,6 +15,7 @@ import net.minecraft.server.MinecraftServer
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.server.level.ServerPlayer
 import net.minecraft.sounds.SoundEvent
+import net.minecraft.sounds.SoundEvents
 import net.minecraft.sounds.SoundSource
 import net.minecraft.world.InteractionHand
 import net.minecraft.world.InteractionResult
@@ -32,6 +33,7 @@ import net.minecraft.world.level.chunk.LevelChunk
 import net.minecraft.world.level.gameevent.GameEvent
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.Vec3
+import net.neoforged.bus.api.EventPriority
 import net.neoforged.neoforge.common.NeoForge
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent
 import net.neoforged.neoforge.event.level.BlockEvent
@@ -77,6 +79,7 @@ object NeoForgeJukeboxListener {
     )
 
     private val activeJukeboxes = ConcurrentHashMap<JukeboxKey, PlayingSession>()
+    private val loopingJukeboxes = ConcurrentHashMap.newKeySet<JukeboxKey>()
     private val pendingVanillaStops = CopyOnWriteArrayList<PendingVanillaStop>()
     private val trackedJukeboxes = ConcurrentHashMap.newKeySet<JukeboxKey>()
     private val hopperCooldownUntilTick = ConcurrentHashMap<JukeboxKey, Long>()
@@ -92,6 +95,7 @@ object NeoForgeJukeboxListener {
             }
         }
         activeJukeboxes.clear()
+        loopingJukeboxes.clear()
         pendingVanillaStops.clear()
         trackedJukeboxes.clear()
         hopperCooldownUntilTick.clear()
@@ -120,7 +124,7 @@ object NeoForgeJukeboxListener {
             }
         }
 
-        NeoForge.EVENT_BUS.addListener(BlockEvent.EntityPlaceEvent::class.java) { event ->
+        NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, false, BlockEvent.EntityPlaceEvent::class.java) { event ->
             val serverWorld = event.level as? ServerLevel ?: return@addListener
             val placed = event.placedBlock
             if (placed.`is`(Blocks.JUKEBOX)) {
@@ -134,7 +138,7 @@ object NeoForgeJukeboxListener {
             }
         }
 
-        NeoForge.EVENT_BUS.addListener(PlayerInteractEvent.RightClickBlock::class.java) { event ->
+        NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, false, PlayerInteractEvent.RightClickBlock::class.java) { event ->
             val world = event.level
             val hand = event.hand
             if (world.isClientSide || hand != InteractionHand.MAIN_HAND) return@addListener
@@ -147,13 +151,32 @@ object NeoForgeJukeboxListener {
             val key = JukeboxKey(serverWorld.dimension(), pos.immutable())
             trackedJukeboxes.add(key)
             val discMgr = PeyajCustomDiscNeoForge.discManager
+            val player = event.entity
+            val heldItem = player.getItemInHand(hand)
+
+            // 0. Shift-Right-Click toggles loop mode when playing, empty-handed, or holding a custom disc
+            // (still allows sneaking with hoppers/blocks to place them against an empty jukebox)
+            if (player.isShiftKeyDown && (activeJukeboxes.containsKey(key) || heldItem.isEmpty || discMgr.isCustomDisc(heldItem))) {
+                val serverPlayer = player as? ServerPlayer
+                if (loopingJukeboxes.remove(key)) {
+                    serverPlayer?.sendSystemMessage(Component.literal("Looping: DISABLED").withStyle(ChatFormatting.RED), true)
+                    serverWorld.playSound(null, pos.x + 0.5, pos.y + 0.5, pos.z + 0.5, SoundEvents.NOTE_BLOCK_BASS.value(), SoundSource.BLOCKS, 1.0f, 0.5f)
+                } else {
+                    loopingJukeboxes.add(key)
+                    serverPlayer?.sendSystemMessage(Component.literal("Looping: ENABLED").withStyle(ChatFormatting.LIGHT_PURPLE), true)
+                    serverWorld.playSound(null, pos.x + 0.5, pos.y + 0.5, pos.z + 0.5, SoundEvents.NOTE_BLOCK_CHIME.value(), SoundSource.BLOCKS, 1.0f, 1.5f)
+                }
+                event.isCanceled = true
+                event.cancellationResult = InteractionResult.SUCCESS
+                return@addListener
+            }
 
             // 1. If jukebox is already playing a custom disc -> atomically remove session, stop & eject 1 disc
             val existing = activeJukeboxes.remove(key)
             if (existing != null) {
                 setHasRecordState(serverWorld, pos, false)
                 hopperCooldownUntilTick[key] = serverTickCounter + HOPPER_POLL_INTERVAL_TICKS
-                stopPlaying(serverWorld, existing.discId)
+                stopPlaying(serverWorld, pos, existing.discId)
                 stopNearbyDancing(serverWorld, pos)
 
                 val discItem = discMgr.createDiscItem(existing.discId)
@@ -167,8 +190,6 @@ object NeoForgeJukeboxListener {
             }
 
             // 2. If player is holding a custom disc -> Play
-            val player = event.entity
-            val heldItem = player.getItemInHand(hand)
             if (discMgr.isCustomDisc(heldItem)) {
                 val jb = serverWorld.getBlockEntity(pos) as? JukeboxBlockEntity
                 if (jb != null && !jb.theItem.isEmpty) {
@@ -189,16 +210,17 @@ object NeoForgeJukeboxListener {
             }
         }
 
-        // On block break, atomically remove active session and drop 1 disc
-        NeoForge.EVENT_BUS.addListener(BlockEvent.BreakEvent::class.java) { event ->
+        // On block break (LOWEST so claim mods cancel first), atomically remove session and drop 1 disc
+        NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, false, BlockEvent.BreakEvent::class.java) { event ->
             val serverWorld = event.level as? ServerLevel ?: return@addListener
             val pos = event.pos
             val key = JukeboxKey(serverWorld.dimension(), pos.immutable())
             trackedJukeboxes.remove(key)
+            loopingJukeboxes.remove(key)
             hopperCooldownUntilTick.remove(key)
             val session = activeJukeboxes.remove(key) ?: return@addListener
 
-            stopPlaying(serverWorld, session.discId)
+            stopPlaying(serverWorld, pos, session.discId)
             stopNearbyDancing(serverWorld, pos)
             val discItem = PeyajCustomDiscNeoForge.discManager.createDiscItem(session.discId)
             if (discItem != null) {
@@ -207,17 +229,18 @@ object NeoForgeJukeboxListener {
             }
         }
 
-        // Periodic tick update: particle emissions, mob dancing pulse, session expiration, and hopper auto-feed
+        // Periodic tick update: particle emissions, mob dancing pulse, looping/expiration, and hopper auto-feed
         NeoForge.EVENT_BUS.addListener(ServerTickEvent.Post::class.java) { event ->
             val server = event.server
             serverTickCounter++
             processPendingVanillaStops(server)
-            val expiredOrBroken = mutableListOf<JukeboxKey>()
+            val expired = mutableListOf<JukeboxKey>()
+            val broken = mutableListOf<JukeboxKey>()
 
             activeJukeboxes.forEach { (key, session) ->
                 val world = server.getLevel(key.worldKey)
                 if (world == null) {
-                    expiredOrBroken.add(key)
+                    broken.add(key)
                     return@forEach
                 }
 
@@ -226,12 +249,12 @@ object NeoForgeJukeboxListener {
 
                 val isLoaded = world.isLoaded(key.pos)
                 if (isLoaded && !world.getBlockState(key.pos).`is`(Blocks.JUKEBOX)) {
-                    expiredOrBroken.add(key)
+                    broken.add(key)
                     return@forEach
                 }
 
                 if (session.ticksRemaining <= 0) {
-                    expiredOrBroken.add(key)
+                    expired.add(key)
                 } else if (isLoaded) {
                     if (session.ticksRemaining % 20 == 0) {
                         world.sendParticles(
@@ -253,20 +276,44 @@ object NeoForgeJukeboxListener {
                 }
             }
 
-            expiredOrBroken.forEach { key ->
+            broken.forEach { key ->
+                loopingJukeboxes.remove(key)
+                trackedJukeboxes.remove(key)
+                hopperCooldownUntilTick.remove(key)
                 val session = activeJukeboxes.remove(key) ?: return@forEach
                 val world = server.getLevel(key.worldKey) ?: return@forEach
-                stopPlaying(world, session.discId)
+                stopPlaying(world, key.pos, session.discId)
                 if (world.isLoaded(key.pos)) {
                     stopNearbyDancing(world, key.pos)
-                    if (world.getBlockState(key.pos).`is`(Blocks.JUKEBOX)) {
-                        setHasRecordState(world, key.pos, false)
-                        hopperCooldownUntilTick[key] = serverTickCounter + HOPPER_POLL_INTERVAL_TICKS
-                        val discItem = PeyajCustomDiscNeoForge.discManager.createDiscItem(session.discId)
-                        if (discItem != null && !tryInsertIntoBottomHopper(world, key.pos, discItem)) {
-                            val drop = ItemEntity(world, key.pos.x + 0.5, key.pos.y + 1.0, key.pos.z + 0.5, discItem)
-                            world.addFreshEntity(drop)
+                    val discItem = PeyajCustomDiscNeoForge.discManager.createDiscItem(session.discId)
+                    if (discItem != null) {
+                        val drop = ItemEntity(world, key.pos.x + 0.5, key.pos.y + 0.5, key.pos.z + 0.5, discItem)
+                        world.addFreshEntity(drop)
+                    }
+                }
+            }
+
+            expired.forEach { key ->
+                val session = activeJukeboxes.remove(key) ?: return@forEach
+                val world = server.getLevel(key.worldKey) ?: return@forEach
+                stopPlaying(world, key.pos, session.discId)
+                if (world.isLoaded(key.pos) && world.getBlockState(key.pos).`is`(Blocks.JUKEBOX)) {
+                    if (loopingJukeboxes.contains(key)) {
+                        val disc = PeyajCustomDiscNeoForge.discManager.getDisc(session.discId)
+                        if (disc != null) {
+                            startCustomDiscPlayback(world, key, disc, initiator = null)
+                            return@forEach
                         }
+                        loopingJukeboxes.remove(key)
+                    }
+
+                    stopNearbyDancing(world, key.pos)
+                    setHasRecordState(world, key.pos, false)
+                    hopperCooldownUntilTick[key] = serverTickCounter + HOPPER_POLL_INTERVAL_TICKS
+                    val discItem = PeyajCustomDiscNeoForge.discManager.createDiscItem(session.discId)
+                    if (discItem != null && !tryInsertIntoBottomHopper(world, key.pos, discItem)) {
+                        val drop = ItemEntity(world, key.pos.x + 0.5, key.pos.y + 1.0, key.pos.z + 0.5, discItem)
+                        world.addFreshEntity(drop)
                     }
                 }
             }
@@ -299,15 +346,17 @@ object NeoForgeJukeboxListener {
         startNearbyDancing(serverWorld, pos, disc.name, disc.author)
 
         val soundId = ResourceLocation.fromNamespaceAndPath("peyajcustomdisc", "disc.${disc.cleanId}")
-        val soundEvent = SoundEvent.createVariableRangeEvent(soundId)
+        val range = PeyajCustomDiscNeoForge.config.jukeboxRange.toFloat().coerceAtLeast(16.0f)
+        val soundEvent = SoundEvent.createFixedRangeEvent(soundId, range)
         serverWorld.playSound(null, pos.x + 0.5, pos.y + 0.5, pos.z + 0.5, soundEvent, SoundSource.RECORDS, 1.0f, 1.0f)
 
         if (initiator != null) {
             initiator.sendSystemMessage(msg, true)
         } else {
             val center = Vec3.atCenterOf(pos)
+            val rangeSq = (range.toDouble() * range.toDouble())
             serverWorld.players().forEach { p ->
-                if (p.distanceToSqr(center) <= 4096.0) {
+                if (p.distanceToSqr(center) <= rangeSq) {
                     p.sendSystemMessage(msg, true)
                 }
             }
@@ -394,7 +443,7 @@ object NeoForgeJukeboxListener {
     }
 
     private fun buildNowPlayingText(name: String, author: String): Component {
-        return Component.literal("♫ Now Playing: ").withStyle(ChatFormatting.GOLD)
+        return Component.literal("Now Playing: ").withStyle(ChatFormatting.GOLD)
             .append(Component.literal(name).withStyle(ChatFormatting.AQUA))
             .append(Component.literal(" by ").withStyle(ChatFormatting.GRAY))
             .append(Component.literal(author).withStyle(ChatFormatting.YELLOW))
@@ -469,7 +518,7 @@ object NeoForgeJukeboxListener {
         }
     }
 
-    private fun processPendingVanillaStops(server: net.minecraft.server.MinecraftServer) {
+    private fun processPendingVanillaStops(server: MinecraftServer) {
         if (pendingVanillaStops.isEmpty()) return
         val completed = mutableListOf<PendingVanillaStop>()
         for (entry in pendingVanillaStops) {
@@ -516,11 +565,16 @@ object NeoForgeJukeboxListener {
         }
     }
 
-    private fun stopPlaying(world: ServerLevel, discId: String) {
+    private fun stopPlaying(world: ServerLevel, pos: BlockPos, discId: String) {
         val soundId = ResourceLocation.fromNamespaceAndPath("peyajcustomdisc", "disc.${CustomDisc.cleanId(discId)}")
         val packet = ClientboundStopSoundPacket(soundId, SoundSource.RECORDS)
-        world.server.playerList.players.forEach { p ->
-            p.connection.send(packet)
+        val center = Vec3.atCenterOf(pos)
+        val stopRange = PeyajCustomDiscNeoForge.config.jukeboxRange.coerceAtLeast(64.0) + 32.0
+        val stopRangeSq = stopRange * stopRange
+        world.players().forEach { p ->
+            if (p.distanceToSqr(center) <= stopRangeSq) {
+                p.connection.send(packet)
+            }
         }
     }
 }

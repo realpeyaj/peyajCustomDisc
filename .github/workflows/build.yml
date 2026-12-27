@@ -21,7 +21,7 @@ jobs:
         id: build_ver
         run: |
           BASE_VER=$(grep "val baseVersion =" build.gradle.kts | head -n 1 | sed -E 's/.*"([^"]+)".*/\1/')
-          BASE_VER="${BASE_VER:-2.7.2}"
+          BASE_VER="${BASE_VER:-2.8}"
           if [[ "${{ startsWith(github.ref, 'refs/tags/v') }}" == "true" ]]; then
             TAG_VER="${{ github.ref_name }}"
             VER="${TAG_VER#v}"
@@ -104,7 +104,7 @@ jobs:
           PAYLOAD=$(cat <<EOF
           {
             "username": "peyajCustomDisc",
-            "avatar_url": "https://raw.githubusercontent.com/realpeyaj/peyajCustomDisc/main/peyajcustomdisc.png",
+            "avatar_url": "https://raw.githubusercontent.com/realpeyaj/peyajCustomDisc/main/assets/logo.png",
             "embeds": [
               {
                 "title": "Build Successful: ${{ github.repository }} ($APP_VERSION)",
@@ -161,10 +161,10 @@ jobs:
           PAYLOAD=$(cat <<EOF
           {
             "username": "peyajCustomDisc",
-            "avatar_url": "https://raw.githubusercontent.com/realpeyaj/peyajCustomDisc/main/peyajcustomdisc.png",
+            "avatar_url": "https://raw.githubusercontent.com/realpeyaj/peyajCustomDisc/main/assets/logo.png",
             "embeds": [
               {
-                "title": "Build Failed: ${{ github.repository }} (${APP_VERSION:-2.7.2})",
+                "title": "Build Failed: ${{ github.repository }} (${APP_VERSION:-2.8})",
                 "url": "$RUN_URL",
                 "color": 15158332,
                 "description": "Compilation or assembly failed.",

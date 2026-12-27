@@ -4,14 +4,23 @@ plugins {
 }
 
 neoForge {
-    version = "26.4.0.2-beta"
+    version = "26.4.1.7-beta"
+}
+
+val shade = configurations.create("shade") {
+    isCanBeConsumed = false
+    isCanBeResolved = true
+    exclude(group = "org.jetbrains.kotlin")
+    exclude(group = "org.jetbrains.kotlinx")
+    exclude(group = "org.jetbrains", module = "annotations")
+    exclude(group = "org.slf4j")
 }
 
 dependencies {
-    implementation("thedarkcolour:kotlinforforge-neoforge:6.5.0")
+    implementation("thedarkcolour:kotlinforforge-neoforge:6.6.0")
 
     implementation(project(":core"))
-    shadow(project(":core"))
+    shade(project(":core"))
 
     implementation("com.fasterxml.jackson.core:jackson-databind:2.15.2")
     implementation("com.fasterxml.jackson.module:jackson-module-kotlin:2.17.0")
@@ -33,9 +42,20 @@ tasks.shadowJar {
     archiveClassifier.set("")
     archiveVersion.set(project.version.toString())
 
-    configurations = listOf(project.configurations.getByName("shadow"))
+    configurations = listOf(shade)
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    filesMatching("META-INF/services/**") {
+        duplicatesStrategy = DuplicatesStrategy.INCLUDE
+    }
+    filesMatching("META-INF/*.kotlin_module") {
+        duplicatesStrategy = DuplicatesStrategy.INCLUDE
+    }
 
     mergeServiceFiles()
+
+    manifest {
+        attributes(mapOf("Multi-Release" to "true"))
+    }
 
     exclude("natives/win*/**")
     exclude("natives/darwin*/**")
@@ -49,6 +69,8 @@ tasks.shadowJar {
     exclude("org/intellij/lang/**")
     exclude("kotlin/**")
     exclude("kotlinx/**")
+    exclude("META-INF/versions/**/kotlin/**")
+    exclude("META-INF/versions/**/kotlinx/**")
     exclude("_COROUTINE/**")
     exclude("META-INF/services/kotlin.*")
     exclude("META-INF/kotlin-*.kotlin_module")

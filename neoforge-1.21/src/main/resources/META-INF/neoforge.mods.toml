@@ -1,16 +1,17 @@
 modLoader = "kotlinforforge"
 loaderVersion = "[5,)"
 license = "GPL-3.0-only"
+issueTrackerURL = "https://github.com/realpeyaj/peyajCustomDisc/issues"
 
 [[mods]]
 modId = "peyajcustomdisc"
 version = "${version}"
 displayName = "peyajCustomDisc"
-displayURL = "https://github.com/realpeyaj/peyajCustomDisc"
+displayURL = "https://modrinth.com/plugin/peyajcustomdisc"
 logoFile = "icon.png"
 authors = "peyaj"
 description = '''
-Custom music disc creator & manager with web dashboard, dynamic resource packs, and Geyser support.
+Custom music disc creator & manager with web studio, automatic Java/Bedrock resource packs, hopper automation, and Geyser support.
 '''
 
 [[dependencies.peyajcustomdisc]]
